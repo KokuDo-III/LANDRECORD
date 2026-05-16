@@ -1,52 +1,52 @@
-FROM dunglas/frankenphp:php8.4-bookworm
+FROM php:8.4-apache
+
+# Enable Apache mod_rewrite for Laravel
+RUN a2enmod rewrite
+
+# Point Apache document root to Laravel's public folder
+ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
+RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' \
+    /etc/apache2/sites-available/*.conf \
+    /etc/apache2/apache2.conf \
+    /etc/apache2/conf-available/*.conf
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
-    git curl zip unzip libpng-dev libonig-dev libxml2-dev \
+    git curl zip unzip libpng-dev libonig-dev \
+    libxml2-dev libpq-dev libssl-dev pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
-# Install PHP extensions including MongoDB
-RUN install-php-extensions \
-    ctype curl dom fileinfo filter hash mbstring \
-    openssl pcre pdo pdo_pgsql pdo_mysql pdo_sqlite \
-    session tokenizer xml mongodb opcache
+# Install PHP extensions
+RUN docker-php-ext-install pdo pdo_pgsql pdo_mysql mbstring xml opcache
+
+# Install MongoDB extension via PECL
+RUN pecl install mongodb && docker-php-ext-enable mongodb
 
 # Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
-# Set working directory
-WORKDIR /app
-
-# Copy composer files first for caching
-COPY composer.json composer.lock ./
-
-# Install PHP dependencies
-RUN composer install --optimize-autoloader --no-scripts --no-interaction --no-dev
-
-# Install Node for building assets
+# Install Node.js 22
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy package files and install
+WORKDIR /var/www/html
+
+# Install PHP deps
+COPY composer.json composer.lock ./
+RUN composer install --optimize-autoloader --no-scripts --no-interaction --no-dev
+
+# Install and build frontend
 COPY package.json package-lock.json ./
 RUN npm ci
-
-# Copy all app files
 COPY . .
-
-# Build frontend assets
 RUN npm run build
 
-# Set permissions
+# Laravel setup
 RUN mkdir -p storage/framework/{sessions,views,cache,testing} storage/logs bootstrap/cache \
-    && chmod -R 777 storage bootstrap/cache
+    && chmod -R 777 storage bootstrap/cache \
+    && chown -R www-data:www-data /var/www/html
 
-# Run Laravel optimizations
-RUN php artisan config:cache \
-    && php artisan route:cache \
-    && php artisan view:cache
+RUN php artisan config:cache && php artisan route:cache && php artisan view:cache
 
-EXPOSE 8080
-
-CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8080"]
+EXPOSE 80
