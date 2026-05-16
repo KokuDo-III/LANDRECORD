@@ -354,7 +354,7 @@ class ApiController extends Controller
         // 3. Properties with multiple mutations (rapid transfers)
         $rapidTransfers = Mutation::select('property_id', \DB::raw('count(*) as cnt'))
             ->groupBy('property_id')
-            ->having('cnt', '>', 1)
+            ->havingRaw('count(*) > 1')
             ->with('property')
             ->get();
 
@@ -517,7 +517,7 @@ class ApiController extends Controller
 
         $fraudFlags = AuditLog::where('action', 'like', '%fraud%')
             ->when($startDate, fn($q) => $q->where('created_at', '>=', $startDate))
-            ->latest()->take(5)->get();
+            ->orderBy('created_at', 'desc')->take(5)->get();
 
         $mappedFlags = $fraudFlags->map(function($l) {
             return [
@@ -836,19 +836,23 @@ class ApiController extends Controller
         foreach ($request->only($allowed) as $key => $val) {
             PlatformSetting::updateOrCreate(['key' => $key], ['value' => $val ? '1' : '0', 'updated_at' => now()]);
         }
+        PlatformSetting::bustCache();
         return response()->json(['flags' => PlatformSetting::flags()]);
     }
 
     public function adminAudit()
     {
-        $logs = AuditLog::with('user')->latest()->take(100)->get();
+        $logs = AuditLog::orderBy('created_at', 'desc')->take(100)->get();
+        $userIds = $logs->pluck('user_id')->filter()->unique()->values();
+        $users = \App\Models\User::whereIn('id', $userIds)->get()->keyBy('id');
         return response()->json([
-            'logs' => $logs->map(function($l) {
+            'logs' => $logs->map(function($l) use ($users) {
+                $u = $users->get($l->user_id);
                 return [
-                    'id'      => $l->id,
-                    'time'    => $l->created_at->format('d M Y, H:i'),
-                    'user'    => $l->user->name ?? 'System',
-                    'role'    => $l->user->role ?? 'system',
+                    'id'      => (string) $l->_id,
+                    'time'    => $l->created_at ? $l->created_at->format('d M Y, H:i') : '—',
+                    'user'    => $u->name ?? 'System',
+                    'role'    => $u->role ?? 'system',
                     'action'  => $l->action,
                     'details' => $l->details,
                     'ip'      => $l->ip_address ?? '—',

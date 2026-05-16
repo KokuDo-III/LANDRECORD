@@ -160,9 +160,10 @@ function ProtectedRoute({ children, flagKey, flagLabel, portal, dashboardPath, f
 }
 
 function App() {
-  // Initialise from localStorage cache → flags are available synchronously on first render
+  // Always start ready — use cache if available, empty object otherwise.
+  // Flags update silently in background; never block rendering.
   const [flags, setFlags]           = React.useState(() => getCachedFlags() || {});
-  const [flagsReady, setFlagsReady] = React.useState(!!getCachedFlags());
+  const [flagsReady, setFlagsReady] = React.useState(true);
 
   React.useEffect(() => {
     fetch('/api/platform/flags', { headers: { Accept: 'application/json' } })

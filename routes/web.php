@@ -1,10 +1,23 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\WebController;
 
-// Auth endpoints for SPA
-require __DIR__.'/auth.php';
+// ── Public pages (Blade) ──────────────────────────────────────────────────────
+Route::get('/',         [WebController::class, 'welcome']);
+Route::get('/register', [WebController::class, 'register'])->name('register');
 
-Route::get('/{any}', function () {
-    return view('app');
-})->where('any', '.*');
+// ── Auth forms ────────────────────────────────────────────────────────────────
+Route::get('/login',     [WebController::class, 'login'])->name('login');
+Route::post('/login',    [WebController::class, 'doLogin']);
+Route::post('/register', [WebController::class, 'doRegister']);
+Route::post('/logout',   [WebController::class, 'doLogout'])->name('logout');
+
+// ── Portals — serve React SPA shell for all portal URLs (no auth middleware) ──
+// React handles its own token-based auth internally
+Route::get('/citizen/{any?}', [WebController::class, 'portal'])->where('any', '.*');
+Route::get('/officer/{any?}', [WebController::class, 'portal'])->where('any', '.*');
+Route::get('/admin/{any?}',   [WebController::class, 'portal'])->where('any', '.*');
+
+// ── Fallback ──────────────────────────────────────────────────────────────────
+Route::get('/{any}', fn() => redirect('/'))->where('any', '.*');
