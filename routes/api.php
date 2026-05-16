@@ -68,7 +68,8 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::get('/admin/analytics',   [ApiController::class, 'adminAnalytics']);
     Route::get('/admin/properties',  [ApiController::class, 'adminProperties']);
     Route::get('/admin/zones',       [ApiController::class, 'adminZones']);
-    Route::get('/admin/users',       [ApiController::class, 'adminUsers']);
+    Route::get('/admin/users',           [ApiController::class, 'adminUsers']);
+    Route::patch('/admin/users/{id}/role', [ApiController::class, 'updateUserRole']);
     Route::get('/admin/tax',         [ApiController::class, 'adminTax']);
     Route::get('/admin/auctions',    [ApiController::class, 'adminAuctions']);
     Route::get('/admin/audit',       [ApiController::class, 'adminAudit']);

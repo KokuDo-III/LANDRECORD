@@ -789,6 +789,20 @@ class ApiController extends Controller
         ]);
     }
 
+    public function updateUserRole(Request $request, $id)
+    {
+        $data = $request->validate(['role' => 'required|in:citizen,officer,admin']);
+        $user = User::findOrFail($id);
+
+        // Prevent demoting yourself
+        if ($user->id === $request->user()->id) {
+            return response()->json(['message' => 'You cannot change your own role.'], 422);
+        }
+
+        $user->update(['role' => $data['role']]);
+        return response()->json(['success' => true, 'user' => ['id' => $user->id, 'role' => $user->role]]);
+    }
+
     public function adminTax()
     {
         $totalCollected = TaxPayment::whereNotNull('paid_at')->sum('amount');
