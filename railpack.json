@@ -1,0 +1,10 @@
+{
+  "php": {
+    "version": "8.4"
+  },
+  "phpExtensions": [
+    "ctype", "curl", "dom", "fileinfo", "filter", "hash",
+    "mbstring", "openssl", "pcre", "pdo", "pdo_pgsql", "pdo_mysql",
+    "session", "tokenizer", "xml", "mongodb"
+  ]
+}
