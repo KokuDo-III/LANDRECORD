@@ -73,10 +73,17 @@ class WebController extends Controller
 
     public function doLogout(Request $request)
     {
-        Auth::user()?->currentAccessToken()?->delete();
+        $user = Auth::user();
+        if ($user) {
+            $user->tokens()->delete(); // revoke ALL tokens
+        }
         Auth::logout();
         $request->session()->invalidate();
-        return redirect('/')->withoutCookie('tl_token')->withoutCookie('tl_user');
+        $request->session()->regenerateToken();
+        return redirect('/login')
+            ->withoutCookie('tl_token')
+            ->withoutCookie('tl_user')
+            ->withoutCookie('terraledger-session');
     }
 
     public function portal(Request $request)

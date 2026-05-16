@@ -185,8 +185,11 @@ function Sidebar({ portal='citizen', activeKey }) {
   const initials = displayName.split(' ').map(w => w[0]).slice(0,2).join('');
 
   const handleLogout = async () => {
-    await logout();
-    window.location.href = '/login';
+    try { await logout(); } catch (_) {}
+    localStorage.removeItem('tl_token');
+    localStorage.removeItem('tl_user');
+    localStorage.removeItem('tl_flags');
+    window.location.href = '/logout'; // hits Laravel → destroys session → redirects to /login
   };
   return (
     <aside className="flex flex-col h-full w-[260px] shrink-0 border-r"

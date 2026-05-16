@@ -12,6 +12,7 @@ Route::get('/login',     [WebController::class, 'login'])->name('login');
 Route::post('/login',    [WebController::class, 'doLogin']);
 Route::post('/register', [WebController::class, 'doRegister']);
 Route::post('/logout',   [WebController::class, 'doLogout'])->name('logout');
+Route::get('/logout',    [WebController::class, 'doLogout']);
 
 // ── Portals — serve React SPA shell for all portal URLs (no auth middleware) ──
 // React handles its own token-based auth internally
