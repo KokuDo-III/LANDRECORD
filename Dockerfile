@@ -1,14 +1,4 @@
-FROM php:8.4-apache
-
-# Enable Apache mod_rewrite for Laravel
-RUN a2enmod rewrite
-
-# Point Apache document root to Laravel's public folder
-ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
-RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' \
-    /etc/apache2/sites-available/*.conf \
-    /etc/apache2/apache2.conf \
-    /etc/apache2/conf-available/*.conf
+FROM php:8.4-cli
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
@@ -19,7 +9,7 @@ RUN apt-get update && apt-get install -y \
 # Install PHP extensions
 RUN docker-php-ext-install pdo pdo_pgsql pdo_mysql mbstring xml opcache
 
-# Install MongoDB extension via PECL
+# Install MongoDB via PECL
 RUN pecl install mongodb && docker-php-ext-enable mongodb
 
 # Install Composer
@@ -32,11 +22,11 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
 
 WORKDIR /var/www/html
 
-# Install PHP deps
+# PHP dependencies
 COPY composer.json composer.lock ./
 RUN composer install --optimize-autoloader --no-scripts --no-interaction --no-dev
 
-# Install and build frontend
+# Frontend build
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
@@ -44,9 +34,10 @@ RUN npm run build
 
 # Laravel setup
 RUN mkdir -p storage/framework/{sessions,views,cache,testing} storage/logs bootstrap/cache \
-    && chmod -R 777 storage bootstrap/cache \
-    && chown -R www-data:www-data /var/www/html
+    && chmod -R 777 storage bootstrap/cache
 
 RUN php artisan config:cache && php artisan route:cache && php artisan view:cache
 
-EXPOSE 80
+EXPOSE 8080
+
+CMD php artisan serve --host=0.0.0.0 --port=${PORT:-8080}
