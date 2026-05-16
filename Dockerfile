@@ -9,8 +9,9 @@ RUN apt-get update && apt-get install -y \
 # Install PHP extensions
 RUN docker-php-ext-install pdo pdo_pgsql pdo_mysql mbstring xml opcache
 
-# Install MongoDB via PECL
-RUN pecl install mongodb && docker-php-ext-enable mongodb
+# Install MongoDB and Redis via PECL
+RUN pecl install mongodb redis \
+    && docker-php-ext-enable mongodb redis
 
 # Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
