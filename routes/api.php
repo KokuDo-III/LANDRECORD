@@ -1,0 +1,77 @@
+<?php
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\ApiController;
+use Illuminate\Support\Facades\Auth;
+
+// ── Public auth endpoints ─────────────────────────────────────────────────────
+// Public: platform flags (checked before auth for maintenance mode)
+Route::get('/platform/flags', function () {
+    return response()->json(\App\Models\PlatformSetting::flags());
+});
+
+Route::post('/forgot-password', function (Request $request) {
+    $request->validate(['email' => 'required|email']);
+    // Always return success to prevent email enumeration
+    $exists = \App\Models\User::where('email', $request->email)->exists();
+    // In production: if $exists, queue a password reset email here
+    \Illuminate\Support\Facades\Log::info('Password reset requested', [
+        'email' => $request->email,
+        'found' => $exists,
+    ]);
+    return response()->json(['message' => 'If this email is registered, a reset link has been sent.']);
+});
+
+Route::post('/login', function (Request $request) {
+    $creds = $request->validate(['email' => 'required|email', 'password' => 'required']);
+    if (!Auth::attempt($creds)) {
+        return response()->json(['message' => 'Invalid credentials'], 401);
+    }
+    $user = Auth::user();
+    $token = $user->createToken('spa')->plainTextToken;
+    return response()->json(['token' => $token, 'user' => $user]);
+});
+
+Route::post('/logout', function (Request $request) {
+    $request->user()?->currentAccessToken()?->delete();
+    return response()->json(['message' => 'Logged out']);
+})->middleware('auth:sanctum');
+
+// ── Protected endpoints ───────────────────────────────────────────────────────
+Route::middleware(['auth:sanctum'])->group(function () {
+    Route::get('/user', function (Request $request) {
+        return $request->user();
+    });
+
+    Route::get('/citizen/dashboard',  [ApiController::class, 'citizenDashboard']);
+    Route::get('/citizen/taxes',      [ApiController::class, 'citizenTaxes']);
+    Route::post('/citizen/taxes/{id}/pay', [ApiController::class, 'payTax']);
+    Route::get('/citizen/documents',  [ApiController::class, 'citizenDocuments']);
+    Route::get('/citizen/receipts',   [ApiController::class, 'citizenReceipts']);
+    Route::get('/citizen/disputes',   [ApiController::class, 'citizenDisputes']);
+    Route::post('/citizen/disputes',  [ApiController::class, 'citizenFileDispute']);
+    Route::get('/properties',         [ApiController::class, 'properties']);
+    Route::get('/properties/{id}',    [ApiController::class, 'propertyDetail']);
+    Route::post('/mutations',         [ApiController::class, 'submitMutation']);
+    
+    Route::get('/officer/dashboard', [ApiController::class, 'officerDashboard']);
+    Route::get('/officer/mutations', [ApiController::class, 'officerMutations']);
+    Route::get('/officer/disputes', [ApiController::class, 'officerDisputes']);
+    Route::patch('/officer/disputes/{id}', [ApiController::class, 'updateDispute']);
+    Route::get('/officer/fraud', [ApiController::class, 'officerFraud']);
+    Route::patch('/officer/fraud/{id}/dismiss', [ApiController::class, 'dismissFraudFlag']);
+    
+    Route::patch('/mutations/{id}/stage', [ApiController::class, 'updateMutation']);
+
+    Route::get('/admin/dashboard',   [ApiController::class, 'adminDashboard']);
+    Route::get('/admin/analytics',   [ApiController::class, 'adminAnalytics']);
+    Route::get('/admin/properties',  [ApiController::class, 'adminProperties']);
+    Route::get('/admin/zones',       [ApiController::class, 'adminZones']);
+    Route::get('/admin/users',       [ApiController::class, 'adminUsers']);
+    Route::get('/admin/tax',         [ApiController::class, 'adminTax']);
+    Route::get('/admin/auctions',    [ApiController::class, 'adminAuctions']);
+    Route::get('/admin/audit',       [ApiController::class, 'adminAudit']);
+    Route::get('/admin/settings',    [ApiController::class, 'adminGetSettings']);
+    Route::patch('/admin/settings',  [ApiController::class, 'adminSaveSettings']);
+});
