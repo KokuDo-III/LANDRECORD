@@ -15,14 +15,22 @@ function LoginScreen() {
   const navigate = useNavigate();
   const { login } = window.useAuth();
 
+  const roleRedirect = (role) => ({
+    citizen:      '/citizen/dashboard',
+    officer:      '/officer/dashboard',
+    field_officer:'/officer/dashboard',
+    doc_officer:  '/officer/dashboard',
+    sub_registrar:'/officer/dashboard',
+    admin:        '/admin/dashboard',
+  }[role] || '/citizen/dashboard');
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setBusy(true);
     setError('');
     try {
       const user = await login(email, pw);
-      const redirects = { citizen: '/citizen/dashboard', officer: '/officer/dashboard', admin: '/admin/dashboard' };
-      navigate(redirects[user.role] || '/citizen/dashboard');
+      navigate(roleRedirect(user.role));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -31,18 +39,19 @@ function LoginScreen() {
   };
 
   const quickLogins = [
-    { label: 'Citizen', email: 'citizen@test.com', color: '#22a559', icon: 'Home' },
-    { label: 'Officer', email: 'officer@test.com', color: '#2b6dd0', icon: 'Shield' },
-    { label: 'Admin',   email: 'admin@test.com',   color: '#c97a14', icon: 'Settings' },
+    { label: 'Citizen',        email: 'citizen@terraledger.gov.in',     color: '#22a559', icon: 'Home'      },
+    { label: 'Field Officer',  email: 'inspector@terraledger.gov.in',   color: '#22a559', icon: 'MapPin'    },
+    { label: 'Doc Officer',    email: 'docoffice@terraledger.gov.in',   color: '#7a55d6', icon: 'FileCheck' },
+    { label: 'Sub-Registrar',  email: 'subregistrar@terraledger.gov.in',color: '#c97a14', icon: 'Scale'     },
+    { label: 'Registrar',      email: 'registrar@terraledger.gov.in',   color: '#c97a14', icon: 'Settings'  },
   ];
 
-  const loginAs = async (email) => {
+  const loginAs = async (quickEmail) => {
     setBusy(true);
     setError('');
     try {
-      const user = await login(email, 'password');
-      const redirects = { citizen: '/citizen/dashboard', officer: '/officer/dashboard', admin: '/admin/dashboard' };
-      navigate(redirects[user.role] || '/citizen/dashboard');
+      const user = await login(quickEmail, 'TerraLedger@2026');
+      navigate(roleRedirect(user.role));
     } catch (err) {
       setError(err.message);
     } finally {

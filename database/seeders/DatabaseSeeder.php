@@ -16,33 +16,54 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $citizen = User::firstOrCreate(['email' => 'citizen@test.com'], [
-            'name' => 'Aarav Mehta',
-            'role' => 'citizen',
-            'password' => bcrypt('password'),
-            'aadhaar' => '1234-5678-9012',
-            'phone' => '+91-9876543210',
-            'zone' => 'Zone-04',
+        // ── Official accounts (password: TerraLedger@2026) ──────────────────────
+        $citizen = User::firstOrCreate(['email' => 'citizen@terraledger.gov.in'], [
+            'name'     => 'Aarav Mehta',
+            'role'     => 'citizen',
+            'password' => bcrypt('TerraLedger@2026'),
+            'aadhaar'  => '1234-5678-9012',
+            'phone'    => '+91-9876543210',
+            'zone'     => 'Zone-04',
         ]);
-        $officer = User::firstOrCreate(['email' => 'officer@test.com'], [
-            'name' => 'Inspector R. Iyer',
-            'role' => 'officer',
-            'password' => bcrypt('password'),
-            'aadhaar' => '2345-6789-0123',
-            'phone' => '+91-9876543211',
-            'zone' => 'Zone-04',
+
+        $fieldOfficer = User::firstOrCreate(['email' => 'inspector@terraledger.gov.in'], [
+            'name'     => 'Inspector R. Sharma',
+            'role'     => 'field_officer',
+            'password' => bcrypt('TerraLedger@2026'),
+            'aadhaar'  => '2345-6789-0123',
+            'phone'    => '+91-9876543211',
+            'zone'     => 'Zone-04',
         ]);
-        $admin = User::firstOrCreate(['email' => 'admin@test.com'], [
-            'name' => 'Sonal Kapoor',
-            'role' => 'admin',
-            'password' => bcrypt('password'),
-            'aadhaar' => '3456-7890-1234',
-            'phone' => '+91-9876543212',
-            'zone' => 'HQ',
+
+        $docOfficer = User::firstOrCreate(['email' => 'docoffice@terraledger.gov.in'], [
+            'name'     => 'Mrs. P. Nair',
+            'role'     => 'doc_officer',
+            'password' => bcrypt('TerraLedger@2026'),
+            'aadhaar'  => '3456-7890-1234',
+            'phone'    => '+91-9876543213',
+            'zone'     => 'Zone-04',
+        ]);
+
+        $subRegistrar = User::firstOrCreate(['email' => 'subregistrar@terraledger.gov.in'], [
+            'name'     => 'Shri K. Menon',
+            'role'     => 'sub_registrar',
+            'password' => bcrypt('TerraLedger@2026'),
+            'aadhaar'  => '4567-8901-2345',
+            'phone'    => '+91-9876543214',
+            'zone'     => 'Zone-04',
+        ]);
+
+        $admin = User::firstOrCreate(['email' => 'registrar@terraledger.gov.in'], [
+            'name'     => 'Smt. Sonal Kapoor',
+            'role'     => 'admin',
+            'password' => bcrypt('TerraLedger@2026'),
+            'aadhaar'  => '5678-9012-3456',
+            'phone'    => '+91-9876543212',
+            'zone'     => 'HQ',
         ]);
 
         // Only seed extra data if this is a fresh DB
-        if (User::count() <= 3) {
+        if (User::count() <= 5) {
             User::factory(10)->create();
             Property::factory(50)->create();
             Mutation::factory(20)->create();
