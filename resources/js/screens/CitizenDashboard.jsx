@@ -67,7 +67,7 @@ function CitizenDashboard() {
   const handleQuick = (q) => {
     if (q.path) { navigate(q.path); return; }
     if (q.action === 'pay')     { toast('Redirecting to payment gateway…', 'info'); return; }
-    if (q.action === 'dispute') { toast('Dispute portal opening soon…', 'info'); return; }
+    if (q.action === 'dispute') { navigate('/citizen/disputes'); return; }
     if (q.action === 'cert')    { toast('Certificate request submitted — ready in 2 business days', 'success'); return; }
   };
 
@@ -97,9 +97,9 @@ function CitizenDashboard() {
 
         {/* KPI row */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <StatCard icon="Building2" accent="#22a559" label="Registered properties" value={data.stats[0].value} sub="Across your account" trend="+1 YoY" spark={[2,2,3,3,4,4,4]}/>
-          <StatCard icon="IndianRupee" accent="#c97a14" label="Pending tax dues" value={data.stats[2].value} sub="Review before deadline" trend="-8.4%" trendDir="down" spark={[42,38,40,30,28,26,24]}/>
-          <StatCard icon="Scale" accent="#b53224" label="Open disputes" value={data.stats[1].value} sub="Under review" spark={[0,1,1,0,0,1,1]}/>
+          <StatCard icon="Building2"    accent="#22a559" label="Registered properties" value={data.stats[0].value} sub="Across your account" spark={data.sparks?.properties}/>
+          <StatCard icon="IndianRupee"  accent="#c97a14" label="Pending tax dues"       value={data.stats[2].value} sub="Review before deadline" spark={data.sparks?.tax}/>
+          <StatCard icon="Scale"        accent="#b53224" label="Open disputes"          value={data.stats[1].value} sub="Under review" spark={data.sparks?.disputes}/>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">

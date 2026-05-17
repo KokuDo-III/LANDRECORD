@@ -45,6 +45,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
     });
 
     Route::get('/citizen/dashboard',  [ApiController::class, 'citizenDashboard']);
+    Route::get('/notifications',      [ApiController::class, 'notifications']);
     Route::get('/citizen/taxes',         [ApiController::class, 'citizenTaxes']);
     Route::get('/citizen/mutations',     [ApiController::class, 'citizenMutations']);
     Route::get('/marketplace',           [ApiController::class, 'marketplace']);

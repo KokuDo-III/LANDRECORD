@@ -57,9 +57,6 @@ function AdminAnalytics() {
               ))}
               {loading && <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400 animate-pulse"/>}
             </div>
-            <button onClick={() => toast('Custom date range picker — coming in v2.5', 'info')} className="btn">
-              <Icon name="Calendar" size={14}/> Custom range
-            </button>
             <button onClick={handleExport} className="btn btn-primary">
               <Icon name="Download" size={14}/> Export report
             </button>
@@ -70,10 +67,10 @@ function AdminAnalytics() {
       <div className="px-8 pb-10 space-y-6">
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-5">
           {[
-            { i:'Database',    c:'#2b6dd0', l:data.kpis[0].label, v:data.kpis[0].value, d:'+1.2% MoM',  up:true,  spark:[120,124,128,131,135,138,142] },
-            { i:'IndianRupee', c:'#22a559', l:data.kpis[1].label, v:data.kpis[1].value, d:'+18.4% YoY', up:true,  spark:[40,52,58,62,68,74,84] },
-            { i:'Clock',       c:'#c97a14', l:data.kpis[2].label, v:data.kpis[2].value, d:'-6.1% w/w',  up:false, spark:[180,170,165,158,150,144,143] },
-            { i:'ShieldAlert', c:'#b53224', l:'Fraud flags',       v:(data.fraudFlags||[]).length, d:'+12 today', up:false, spark:[28,30,32,34,38,42,48] },
+            { i:'Database',    c:'#2b6dd0', l:data.kpis[0].label, v:data.kpis[0].value, d:data.kpis[0].trend, up:data.kpis[0].up,  spark:data.kpis[0].spark },
+            { i:'IndianRupee', c:'#22a559', l:data.kpis[1].label, v:data.kpis[1].value, d:data.kpis[1].trend, up:data.kpis[1].up,  spark:data.kpis[1].spark },
+            { i:'Clock',       c:'#c97a14', l:data.kpis[2].label, v:data.kpis[2].value, d:data.kpis[2].trend, up:data.kpis[2].up,  spark:data.kpis[2].spark },
+            { i:'ShieldAlert', c:'#b53224', l:'Fraud flags',       v:(data.fraudFlags||[]).length, d:null, up:false, spark:data.fraudKpi?.spark },
           ].map((k,i)=>(
             <div key={i} className="card overflow-hidden flex flex-col" style={{background:`linear-gradient(160deg, #fff 60%, ${k.c}0a 100%)`}}>
               {/* colored top bar */}
@@ -85,11 +82,13 @@ function AdminAnalytics() {
                        style={{background:`${k.c}15`, border:`1px solid ${k.c}22`, color:k.c}}>
                     <Icon name={k.i} size={20}/>
                   </div>
-                  <div className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full"
-                       style={{background: k.up ? '#dbf0e2' : '#fae0db', color: k.up ? '#0f5a2a' : '#8c1f10'}}>
-                    <Icon name={k.up ? 'TrendingUp' : 'TrendingDown'} size={10}/>
-                    {k.d}
-                  </div>
+                  {k.d && (
+                    <div className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full"
+                         style={{background: k.up ? '#dbf0e2' : '#fae0db', color: k.up ? '#0f5a2a' : '#8c1f10'}}>
+                      <Icon name={k.up ? 'TrendingUp' : 'TrendingDown'} size={10}/>
+                      {k.d}
+                    </div>
+                  )}
                 </div>
                 {/* value + label */}
                 <div>

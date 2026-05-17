@@ -220,6 +220,14 @@ function Sidebar({ portal='citizen', activeKey }) {
   const displaySub  = storedUser ? `${storedUser.role} · ${storedUser.zone || 'Bengaluru'}` : cfg.user.sub;
   const initials = displayName.split(' ').map(w => w[0]).slice(0,2).join('');
 
+  const [ledgerStat, setLedgerStat] = useState('Syncing…');
+  useEffect(() => {
+    window.apiFetch('/api/admin/dashboard')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => d?.kpis?.[0]?.value && setLedgerStat(d.kpis[0].value + ' records · live'))
+      .catch(() => setLedgerStat('Ledger online'));
+  }, []);
+
   const [citizenBadges, setCitizenBadges] = useState(null);
   const [officerBadges, setOfficerBadges] = useState(null);
   
@@ -311,7 +319,7 @@ function Sidebar({ portal='citizen', activeKey }) {
             <span className="dot" style={{background:'var(--leaf)', boxShadow:'0 0 0 3px rgba(34,165,89,0.2)'}}/>
             Ledger online
           </div>
-          <div className="text-[10.5px] text-ink-500 font-mono mt-0.5">block #1,284,019 · 12s</div>
+          <div className="text-[10.5px] text-ink-500 font-mono mt-0.5">{ledgerStat}</div>
         </div>
       </div>
 
@@ -338,6 +346,20 @@ function TopBar({ portal, crumbs=[], action, search=true }) {
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const { toast, Toasts } = useToast();
+  const [notifCount, setNotifCount] = useState(0);
+
+  useEffect(() => {
+    window.apiFetch('/api/notifications')
+      .then(r => r.ok ? r.json() : [])
+      .then(items => { setNotifCount(items.length); window.__notifications__ = items; })
+      .catch(() => {});
+  }, []);
+
+  const showNotifications = () => {
+    const items = window.__notifications__ || [];
+    if (!items.length) { toast('No new notifications', 'info'); return; }
+    items.slice(0, 4).forEach((n, i) => setTimeout(() => toast(n.message, n.type || 'info'), i * 350));
+  };
 
   const handleSearch = (e) => {
     if (e.key === 'Enter' && q.trim()) {
@@ -376,11 +398,13 @@ function TopBar({ portal, crumbs=[], action, search=true }) {
           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-500"><Icon name="Search" size={14}/></span>
         </div>
       )}
-      <button onClick={() => { toast('MUT-00051 advanced to Document Verification', 'info'); setTimeout(() => toast('Tax due: ₹14,820 for PRP-010996', 'error'), 400); }}
+      <button onClick={showNotifications}
               className="relative p-2.5 rounded-full" style={{background:'var(--surface)', border:'1px solid var(--line-2)'}}>
         <Icon name="Bell" size={15} className="text-ink-900"/>
-        <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full"
-              style={{background:'var(--red)', boxShadow:'0 0 0 2px var(--bg)'}}/>
+        {notifCount > 0 && (
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full"
+                style={{background:'var(--red)', boxShadow:'0 0 0 2px var(--bg)'}}/>
+        )}
       </button>
       <button onClick={() => toast('For support: support@terraledger.gov.in', 'info')}
               className="p-2.5 rounded-full" style={{background:'var(--surface)', border:'1px solid var(--line-2)'}}>

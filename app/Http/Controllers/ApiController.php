@@ -25,6 +25,10 @@ class ApiController extends Controller
         $taxCount = TaxPayment::where('user_id', $user->id)->whereNull('paid_at')->count();
         $openDisputes = Dispute::where('user_id', $user->id)->whereIn('status', ['Open', 'In Progress'])->count();
 
+        $propSpark = $this->weeklySparkline(Property::where('user_id', $user->id));
+        $dispSpark = $this->weeklySparkline(Dispute::where('user_id', $user->id));
+        $taxSpark  = $this->weeklySparkline(TaxPayment::where('user_id', $user->id)->whereNotNull('paid_at'), 'paid_at', 7, 'sum', 'amount');
+
         return response()->json([
             'stats' => [
                 ['label' => 'Total Properties', 'value' => $properties->count()],
@@ -39,8 +43,13 @@ class ApiController extends Controller
                     'date' => $m->filed_at->diffForHumans()
                 ];
             }),
-            'taxDueAmount' => $taxDue,
+            'taxDueAmount'   => $taxDue,
             'unpaidTaxCount' => $taxCount,
+            'sparks' => [
+                'properties' => $propSpark,
+                'disputes'   => $dispSpark,
+                'tax'        => $taxSpark,
+            ],
         ]);
     }
 
@@ -692,12 +701,24 @@ class ApiController extends Controller
             default => 'Revenue · YTD',
         };
 
+        $propSpark  = $this->weeklySparkline(new Property);
+        $revSpark   = $this->weeklySparkline(TaxPayment::whereNotNull('paid_at'), 'paid_at', 7, 'sum', 'amount');
+        $mutSpark   = $this->weeklySparkline(new Mutation, 'filed_at');
+        $fraudSpark = $this->weeklySparkline(
+            Dispute::where('status', 'Open'), 'filed_at'
+        );
+
+        $propTrend  = $this->momTrend(new Property);
+        $revTrend   = $this->momTrend(TaxPayment::whereNotNull('paid_at'), 'paid_at', 'sum', 'amount');
+        $mutTrend   = $this->momTrend(new Mutation, 'filed_at');
+
         return response()->json([
             'kpis' => [
-                ['label' => 'Total properties',  'value' => number_format($totalProperties)],
-                ['label' => $revenueLabel,        'value' => '₹' . number_format($totalRevenue / 100000, 1) . ' L'],
-                ['label' => 'Pending mutations',  'value' => number_format($pendingMutations)],
+                ['label' => 'Total properties',  'value' => number_format($totalProperties),  'trend' => $propTrend, 'up' => $this->trendUp($propTrend),  'spark' => $propSpark],
+                ['label' => $revenueLabel,        'value' => '₹' . number_format($totalRevenue / 100000, 1) . ' L', 'trend' => $revTrend,  'up' => $this->trendUp($revTrend),   'spark' => $revSpark],
+                ['label' => 'Pending mutations',  'value' => number_format($pendingMutations), 'trend' => $mutTrend,  'up' => !$this->trendUp($mutTrend),  'spark' => $mutSpark],
             ],
+            'fraudKpi'       => ['spark' => $fraudSpark],
             'zoneRevenue'    => $zoneRevenue,
             'fraudFlags'     => $mappedFlags,
             'propertyStatus' => $statusCounts,
@@ -746,16 +767,31 @@ class ApiController extends Controller
         }
 
         $auctions = Auction::with('property.user')->latest('scheduled_date')->get();
+        $totalBids      = $auctions->sum('bids_count');
+        $activeCount    = $auctions->where('status', 'Active')->count();
+        $completedCount = $auctions->where('status', 'Completed')->count();
+        $totalDue       = TaxPayment::whereNull('paid_at')->sum('amount');
+
         return response()->json([
+            'stats' => [
+                'active'    => $activeCount,
+                'totalBids' => $totalBids,
+                'totalDue'  => '₹' . number_format($totalDue / 10000000, 2) . ' Cr',
+                'completed' => $completedCount,
+            ],
             'auctions' => $auctions->map(function($a) {
                 return [
-                    'uid' => $a->property->uid,
-                    'owner' => $a->property->user ? $a->property->user->name : 'Unknown',
-                    'due' => '₹' . number_format($a->due_amount),
+                    'uid'     => $a->property->uid,
+                    'address' => $a->property->address ?? '—',
+                    'city'    => $a->property->city ?? '—',
+                    'area'    => $a->property->area_sqft ?? '—',
+                    'zone'    => $a->property->zone ?? '—',
+                    'owner'   => $a->property->user ? $a->property->user->name : 'Unknown',
+                    'due'     => '₹' . number_format($a->due_amount),
                     'reserve' => '₹' . number_format($a->reserve_price),
-                    'date' => $a->scheduled_date,
-                    'bids' => $a->bids_count,
-                    'status' => strtolower($a->status),
+                    'date'    => $a->scheduled_date,
+                    'bids'    => $a->bids_count,
+                    'status'  => strtolower($a->status),
                 ];
             })
         ]);
@@ -1062,6 +1098,76 @@ class ApiController extends Controller
         }
 
         return Storage::disk('public')->download($document->file_path, $document->name);
+    }
+
+    private function weeklySparkline($query, string $col = 'created_at', int $weeks = 7, string $agg = 'count', ?string $valCol = null): array
+    {
+        $data = [];
+        for ($i = $weeks - 1; $i >= 0; $i--) {
+            $start = now()->subWeeks($i)->startOfWeek();
+            $end   = now()->subWeeks($i)->endOfWeek();
+            $q     = (clone $query)->whereBetween($col, [$start, $end]);
+            $data[] = $agg === 'sum' ? (float) $q->sum($valCol) : $q->count();
+        }
+        return $data;
+    }
+
+    private function momTrend($query, string $col = 'created_at', string $agg = 'count', ?string $valCol = null): string
+    {
+        $cur  = (clone $query)->whereBetween($col, [now()->startOfMonth(), now()]);
+        $prev = (clone $query)->whereBetween($col, [now()->subMonth()->startOfMonth(), now()->subMonth()->endOfMonth()]);
+        $c    = $agg === 'sum' ? (float) $cur->sum($valCol)  : $cur->count();
+        $p    = $agg === 'sum' ? (float) $prev->sum($valCol) : $prev->count();
+        if ($p == 0) return $c > 0 ? '+100% MoM' : '0% MoM';
+        $pct  = round(($c - $p) / $p * 100, 1);
+        return ($pct >= 0 ? '+' : '') . $pct . '% MoM';
+    }
+
+    private function trendUp(string $trend): bool
+    {
+        return !str_starts_with(trim($trend), '-');
+    }
+
+    public function notifications(Request $request)
+    {
+        $user  = $request->user();
+        $items = [];
+
+        if (in_array($user->role, ['citizen'])) {
+            Mutation::with('property')
+                ->where(fn($q) => $q->where('from_user_id', $user->id)->orWhere('to_user_id', $user->id))
+                ->latest('updated_at')->take(3)->get()
+                ->each(fn($m) => $items[] = [
+                    'type'    => 'info',
+                    'message' => 'MUT-' . str_pad($m->id, 5, '0', STR_PAD_LEFT) . ' → ' . $m->stage,
+                    'time'    => $m->updated_at->diffForHumans(),
+                ]);
+
+            TaxPayment::with('property')->where('user_id', $user->id)->whereNull('paid_at')->take(2)->get()
+                ->each(fn($t) => $items[] = [
+                    'type'    => 'error',
+                    'message' => 'Tax due: ₹' . number_format($t->amount) . ' · ' . ($t->property->uid ?? '—'),
+                    'time'    => 'Unpaid',
+                ]);
+        }
+
+        if (in_array($user->role, ['officer', 'admin'])) {
+            Mutation::whereNotIn('stage', ['Approved', 'Rejected'])
+                ->latest('filed_at')->take(4)->get()
+                ->each(fn($m) => $items[] = [
+                    'type'    => 'info',
+                    'message' => 'MUT-' . str_pad($m->id, 5, '0', STR_PAD_LEFT) . ' awaiting ' . $m->stage,
+                    'time'    => $m->filed_at->diffForHumans(),
+                ]);
+
+            $breaches = Mutation::whereNotIn('stage', ['Approved', 'Rejected'])
+                ->where('filed_at', '<', now()->subDays(14))->count();
+            if ($breaches > 0) {
+                $items[] = ['type' => 'error', 'message' => "{$breaches} mutation(s) breached SLA (>14 days)", 'time' => 'Now'];
+            }
+        }
+
+        return response()->json($items);
     }
 
     public function verifyDocument(Request $request, $id)

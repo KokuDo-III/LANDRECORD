@@ -1,11 +1,11 @@
 import React from 'react';
 
 const DEFAULT_FORM = {
-  property:  'BLR/SR/4810 — 42, Indiranagar 100ft Road',
-  date:      '28 May 2026, 11:00',
+  property:  '',
+  date:      '',
   duration:  '48 hours',
-  reserve:   '62,00,000',
-  startBid:  '55,00,000',
+  reserve:   '',
+  startBid:  '',
   increment: '₹25,000',
   notify:    true,
 };
@@ -62,6 +62,8 @@ function AdminAuction() {
   if (loading || !data) return <div className="p-8">Loading...</div>;
 
   const allAuctions = data.auctions || [];
+  const stats       = data.stats || {};
+  const liveAuction = allAuctions.find(a => a.status === 'active') || null;
   const auctions = allAuctions.filter(a => {
     const matchTab = auctionTab === 'All' || a.status?.toLowerCase() === auctionTab.toLowerCase();
     const q = auctionSearch.toLowerCase();
@@ -74,7 +76,7 @@ function AdminAuction() {
       <PageHeader
         eyebrow="Recovery of dues"
         title={<>Auction <span className="display-italic">management</span></>}
-        subtitle="Delinquent properties scheduled for public auction · 5 active · 23 closed YTD."
+        subtitle={`Delinquent properties scheduled for public auction · ${stats.active || 0} active · ${stats.completed || 0} closed`}
         action={
           <div className="flex gap-2.5">
             <button onClick={() => { window.downloadCSV('auction_manifest.csv', allAuctions.map(a=>({uid:a.uid,owner:a.owner,due:a.due,reserve:a.reserve,date:a.date,bids:a.bids,status:a.status}))); toast('Auction manifest downloaded'); }} className="btn"><Icon name="FileSpreadsheet" size={14}/> Download manifest</button>
@@ -87,10 +89,10 @@ function AdminAuction() {
         {/* KPI strip */}
         <div className="grid grid-cols-4 gap-4">
           {[
-            { i:'Gavel',         c:'#c97a14', l:'Active auctions',    v:'5',         s:'1 closing today' },
-            { i:'Hammer',        c:'#2b6dd0', l:'Total bids',         v:'129',       s:'+34 this week' },
-            { i:'IndianRupee',   c:'#22a559', l:'Recovered YTD',      v:'₹4.18 Cr',  s:'from 23 sales' },
-            { i:'AlertTriangle', c:'#b53224', l:'Pending recoveries', v:'₹16.2 Cr',  s:'across 412 props' },
+            { i:'Gavel',         c:'#c97a14', l:'Active auctions',    v: stats.active    ?? '—', s:`${stats.completed || 0} closed total` },
+            { i:'Hammer',        c:'#2b6dd0', l:'Total bids placed',  v: stats.totalBids ?? '—', s:'across all auctions' },
+            { i:'IndianRupee',   c:'#22a559', l:'Total unpaid dues',  v: stats.totalDue  ?? '—', s:'outstanding across all properties' },
+            { i:'CheckCircle2',  c:'#22a559', l:'Auctions completed', v: stats.completed ?? '—', s:'resolved via auction' },
           ].map((k,i)=>(
             <div key={i} className="card p-4 flex items-center gap-4">
               <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{background:`${k.c}1f`, color:k.c}}>
@@ -105,103 +107,57 @@ function AdminAuction() {
           ))}
         </div>
 
-        {/* Live auction feature card */}
-        <div className="panel overflow-hidden grid grid-cols-1 lg:grid-cols-3">
-          {/* Aerial side */}
-          <div className="relative lg:col-span-1 min-h-[360px]">
-            <Aerial variant={2} parcel={true} className="absolute inset-0"/>
-            <div className="absolute inset-0" style={{background:'rgba(14,24,18,0.50)'}}/>
-            <div className="absolute top-5 left-5 flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium"
-                    style={{background:'var(--red)', color:'#fff'}}>
-                <span className="dot" style={{background:'#fff', boxShadow:'0 0 6px #fff'}}/> LIVE
-              </span>
-              <span className="font-mono text-[11.5px] text-white/90">Lot A-2026-014</span>
-            </div>
-            <div className="absolute bottom-5 left-5 right-5">
-              <div className="font-mono text-[11px] text-white/80">BLR/SR/4810</div>
-              <div className="display text-[28px] text-white leading-tight mt-1">42, Indiranagar<br/>100<span className="display-italic">ft</span> Road</div>
-              <div className="text-[12px] text-white/85 mt-2">2,140 sq.ft · Commercial · Zone 04</div>
-            </div>
-          </div>
-
-          {/* Bidding side */}
-          <div className="lg:col-span-2 p-7">
-            <div className="flex items-center justify-between">
-              <div className="inline-flex items-center gap-2 text-[12.5px] text-ink-700">
-                <Icon name="Clock" size={13}/> Closing in
-                <span className="font-mono text-ink-900 px-2 py-0.5 rounded-md" style={{background:'var(--amber-soft)'}}>02:14:32</span>
+        {/* Featured auction card */}
+        {liveAuction ? (
+          <div className="panel overflow-hidden grid grid-cols-1 lg:grid-cols-3">
+            <div className="relative lg:col-span-1 min-h-[300px]">
+              <Aerial variant={2} parcel={true} className="absolute inset-0"/>
+              <div className="absolute inset-0" style={{background:'rgba(14,24,18,0.50)'}}/>
+              <div className="absolute top-5 left-5">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium"
+                      style={{background:'var(--red)', color:'#fff'}}>
+                  <span className="dot" style={{background:'#fff'}}/> ACTIVE
+                </span>
               </div>
-              <div className="flex items-center gap-2 text-[11.5px] text-ink-500">
-                <span className="inline-flex items-center gap-1.5"><Icon name="Users" size={12}/> 28 watching</span>
+              <div className="absolute bottom-5 left-5 right-5">
+                <div className="font-mono text-[11px] text-white/80">{liveAuction.uid}</div>
+                <div className="display text-[22px] text-white leading-tight mt-1">{liveAuction.address}</div>
+                <div className="text-[12px] text-white/80 mt-1">{liveAuction.area_sqft ? liveAuction.area_sqft + ' sq.ft · ' : ''}{liveAuction.zone}</div>
               </div>
             </div>
-
-            <div className="grid grid-cols-4 gap-3 mt-5">
-              <div className="p-3.5 rounded-xl" style={{background:'var(--surface-warm)', border:'1px solid var(--line)'}}>
-                <div className="text-[10.5px] text-ink-500 uppercase tracking-wider">Tax due</div>
-                <div className="font-mono text-[18px] font-semibold text-rose-600 mt-1.5">₹2,84,000</div>
-              </div>
-              <div className="p-3.5 rounded-xl" style={{background:'var(--surface-warm)', border:'1px solid var(--line)'}}>
-                <div className="text-[10.5px] text-ink-500 uppercase tracking-wider">Reserve</div>
-                <div className="font-mono text-[18px] font-semibold text-ink-900 mt-1.5">₹62.0 L</div>
-              </div>
-              <div className="p-3.5 rounded-xl" style={{background:'var(--leaf-50)', border:'1px solid #cae6d2'}}>
-                <div className="text-[10.5px] text-ink-500 uppercase tracking-wider">Current bid</div>
-                <div className="font-mono text-[18px] font-semibold text-leaf-500 mt-1.5">₹68.4 L</div>
-              </div>
-              <div className="p-3.5 rounded-xl" style={{background:'var(--surface-warm)', border:'1px solid var(--line)'}}>
-                <div className="text-[10.5px] text-ink-500 uppercase tracking-wider">Bids</div>
-                <div className="font-mono text-[18px] font-semibold text-ink-900 mt-1.5">14</div>
-              </div>
-            </div>
-
-            <div className="mt-5">
-              <div className="flex items-center justify-between mb-2">
-                <div className="text-[10.5px] uppercase tracking-wider text-ink-500">Bid history</div>
-                <div className="text-[10.5px] font-mono text-ink-500">last 14 bids</div>
-              </div>
-              <div className="flex items-end gap-1 h-12">
-                {[42,45,48,50,52,55,58,60,62,63,64,65,66,68].map((v,i)=>(
-                  <div key={i} className="flex-1 rounded-sm" style={{height:`${(v-40)*3}%`, background:'#22a559', minHeight:8}}/>
+            <div className="lg:col-span-2 p-7">
+              <div className="text-[13px] text-ink-500 mb-4">Owner: <span className="text-ink-900 font-medium">{liveAuction.owner}</span> · Scheduled: <span className="font-mono text-ink-900">{liveAuction.date}</span></div>
+              <div className="grid grid-cols-3 gap-3">
+                {[
+                  { l:'Tax due',      v: liveAuction.due,     accent:'#b53224', bg:'var(--red-soft)' },
+                  { l:'Reserve price',v: liveAuction.reserve, accent:'var(--ink)', bg:'var(--surface)' },
+                  { l:'Bids placed',  v: liveAuction.bids,    accent:'#2b6dd0', bg:'#dde9fb' },
+                ].map((f,i)=>(
+                  <div key={i} className="p-4 rounded-xl" style={{background:f.bg, border:'1px solid var(--line)'}}>
+                    <div className="text-[10.5px] text-ink-500 uppercase tracking-wider">{f.l}</div>
+                    <div className="font-mono text-[20px] font-semibold mt-1.5" style={{color:f.accent}}>{f.v}</div>
+                  </div>
                 ))}
               </div>
-            </div>
-
-            <div className="mt-5 grid grid-cols-2 gap-5">
-              <div>
-                <div className="text-[10.5px] uppercase tracking-wider text-ink-500 mb-2">Top bidders</div>
-                <div className="space-y-2">
-                  {[
-                    { n:'Bidder #B-4719', b:'₹68.4 L', t:'12s ago', hi:true },
-                    { n:'Bidder #B-2841', b:'₹66.0 L', t:'1m ago' },
-                    { n:'Bidder #B-0918', b:'₹65.0 L', t:'2m ago' },
-                  ].map((b,i)=>(
-                    <div key={i} className="flex items-center gap-3 p-2.5 rounded-xl"
-                         style={b.hi?{background:'var(--leaf-50)', border:'1px solid #cae6d2'}:{background:'var(--surface-warm)', border:'1px solid var(--line)'}}>
-                      <div className="w-7 h-7 rounded-full flex items-center justify-center font-mono text-[10px] font-bold"
-                           style={{background: b.hi?'#22a559':'var(--ink)', color:'#fff'}}>{i+1}</div>
-                      <div className="flex-1 min-w-0">
-                        <div className="text-[12px] font-mono text-ink-900">{b.n}</div>
-                        <div className="text-[10.5px] text-ink-500">{b.t}</div>
-                      </div>
-                      <div className={`font-mono text-[13px] font-semibold ${b.hi?'text-leaf-500':'text-ink-900'}`}>{b.b}</div>
-                    </div>
-                  ))}
+              <div className="mt-5 p-4 rounded-xl" style={{background:'var(--amber-soft)', border:'1px solid #f5ddb0'}}>
+                <div className="text-[12px] text-ink-700">
+                  <Icon name="Info" size={13} style={{display:'inline', marginRight:6, color:'#c97a14'}}/>
+                  This auction is active. Contact the registry office to update bid information or close the auction.
                 </div>
-              </div>
-              <div className="flex flex-col">
-                <div className="text-[10.5px] uppercase tracking-wider text-ink-500 mb-2">Quick actions</div>
-                <div className="space-y-2 flex-1">
-                  <button onClick={() => toast('Live monitoring panel opened in new window', 'info')} className="btn w-full justify-start text-[12.5px]"><Icon name="Eye" size={13}/> Monitor live</button>
-                  <button onClick={() => toast('Sale deed PDF loading…', 'info')} className="btn w-full justify-start text-[12.5px]"><Icon name="FileText" size={13}/> View deed</button>
-                  <button onClick={() => toast('SMS + email sent to property owner')} className="btn w-full justify-start text-[12.5px]"><Icon name="Bell" size={13}/> Notify owner</button>
-                </div>
-                <button onClick={() => { if(window.confirm('Force close this auction? This action cannot be undone.')) toast('Auction force-closed — highest bidder notified', 'error'); }} className="btn btn-primary w-full justify-center mt-3"><Icon name="Hammer" size={14}/> Force close</button>
               </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="panel flex flex-col items-center py-14 gap-4">
+            <div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{background:'var(--surface)'}}>
+              <Icon name="Gavel" size={24} className="text-ink-400"/>
+            </div>
+            <div className="text-center">
+              <div className="text-[15px] font-semibold text-ink-900">No active auctions</div>
+              <div className="text-[13px] text-ink-400 mt-1">Schedule an auction using the button above.</div>
+            </div>
+          </div>
+        )}
 
         {/* Auction table */}
         <div className="panel overflow-hidden">
@@ -218,7 +174,6 @@ function AdminAuction() {
                        value={auctionSearch} onChange={e=>setAuctionSearch(e.target.value)}/>
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-500"><Icon name="Search" size={13}/></span>
               </div>
-              <button onClick={() => toast('Advanced filters — coming in v2.5', 'info')} className="btn text-[12px]"><Icon name="Filter" size={13}/> Filters</button>
             </div>
           </div>
           <table className="tl-table">
