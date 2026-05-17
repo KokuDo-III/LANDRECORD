@@ -59,9 +59,12 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::post('/mutations',                       [ApiController::class, 'submitMutation']);
     Route::post('/mutations/{id}/documents',        [ApiController::class, 'uploadMutationDocument']);
     Route::get('/documents/{id}/download',          [ApiController::class, 'downloadDocument']);
-    Route::post('/properties/register',         [ApiController::class, 'registerProperty']);
-    Route::post('/citizen/purchase-request',    [ApiController::class, 'citizenPurchaseRequest']);
-    Route::patch('/documents/{id}/verify',      [ApiController::class, 'verifyDocument']);
+    Route::post('/properties/register',                       [ApiController::class, 'registerProperty']);
+    Route::post('/properties/{id}/documents',                 [ApiController::class, 'uploadPropertyDocument']);
+    Route::post('/citizen/purchase-request',                  [ApiController::class, 'citizenPurchaseRequest']);
+    Route::patch('/documents/{id}/verify',                    [ApiController::class, 'verifyDocument']);
+    Route::get('/officer/property-registrations',             [ApiController::class, 'officerPendingRegistrations']);
+    Route::patch('/officer/property-registrations/{id}',      [ApiController::class, 'reviewPropertyRegistration']);
     
     Route::get('/officer/dashboard', [ApiController::class, 'officerDashboard']);
     Route::get('/officer/mutations', [ApiController::class, 'officerMutations']);

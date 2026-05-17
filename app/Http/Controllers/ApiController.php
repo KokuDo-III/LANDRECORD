@@ -727,7 +727,10 @@ class ApiController extends Controller
                 $mutation->stage = $next;
                 if ($next === 'Approved') {
                     $mutation->completed_at = now();
-                    $mutation->property->update(['user_id' => $mutation->to_user_id]);
+                    $mutation->property->update([
+                        'user_id' => $mutation->to_user_id,
+                        'status'  => 'clear'
+                    ]);
                 }
             }
         }
@@ -1077,12 +1080,13 @@ class ApiController extends Controller
     {
         $user      = $request->user();
         $validated = $request->validate([
-            'survey_number' => 'required|string|max:100',
-            'doc_type'      => 'required|string|max:100',
-            'owner_name'    => 'required|string|max:200',
-            'city'          => 'required|string|max:100',
-            'area_sqft'     => 'required|numeric|min:1',
-            'address'       => 'required|string|max:500',
+            'survey_number'  => 'required|string|max:100',
+            'doc_type'       => 'required|string|max:100',
+            'owner_name'     => 'required|string|max:200',
+            'city'           => 'required|string|max:100',
+            'area_sqft'      => 'required|numeric|min:1',
+            'address'        => 'required|string|max:500',
+            'declared_value' => 'nullable|numeric|min:0',
         ]);
 
         $prefix   = strtoupper(substr(preg_replace('/[^a-zA-Z]/', '', $validated['city']), 0, 3));
@@ -1097,12 +1101,104 @@ class ApiController extends Controller
             'zone'            => 'Zone 01',
             'area_sqft'       => (int) $validated['area_sqft'],
             'land_use'        => 'Residential',
-            'status'          => 'clear',
-            'estimated_value' => 0,
+            'status'          => 'pending_verification',
+            'estimated_value' => $validated['declared_value'] ?? 0,
             'aerial_variant'  => 'v' . rand(1, 3),
         ]);
 
         return response()->json(['success' => true, 'uid' => $uid, 'property_id' => $property->id]);
+    }
+
+    public function uploadPropertyDocument(Request $request, $propertyId)
+    {
+        $request->validate([
+            'file' => 'required|file|max:10240|mimes:pdf,jpg,jpeg,png',
+            'name' => 'nullable|string|max:255',
+            'type' => 'nullable|string|max:100',
+        ]);
+
+        $property = Property::findOrFail($propertyId);
+        $file     = $request->file('file');
+        $path     = $file->store('property-docs', 'public');
+
+        $document = Document::create([
+            'property_id' => $property->id,
+            'name'        => $request->input('name') ?: $file->getClientOriginalName(),
+            'file_path'   => $path,
+            'size'        => $file->getSize(),
+            'type'        => $request->input('type', 'Deed'),
+            'status'      => 'Pending',
+        ]);
+
+        return response()->json(['success' => true, 'document_id' => $document->id]);
+    }
+
+    public function officerPendingRegistrations()
+    {
+        $properties = Property::with(['user', 'documents'])
+            ->where('status', 'pending_verification')
+            ->latest()
+            ->get()
+            ->map(fn($p) => [
+                'id'             => $p->id,
+                'uid'            => $p->uid,
+                'owner'          => $p->user->name ?? '—',
+                'owner_email'    => $p->user->email ?? '—',
+                'address'        => $p->address,
+                'city'           => $p->city,
+                'area_sqft'      => $p->area_sqft,
+                'declared_value' => (float) $p->estimated_value,
+                'survey_number'  => $p->survey_number,
+                'days'           => (int) $p->created_at->diffInDays(now()),
+                'documents'      => $p->documents->map(fn($d) => [
+                    'id'   => $d->id,
+                    'name' => $d->name,
+                    'type' => $d->type,
+                    'size' => $d->size,
+                ]),
+            ]);
+
+        return response()->json($properties);
+    }
+
+    public function reviewPropertyRegistration(Request $request, $id)
+    {
+        $property = Property::with('user')->findOrFail($id);
+        $action   = $request->input('action');
+
+        if ($action === 'reject') {
+            $property->status = 'rejected';
+            $property->save();
+            return response()->json(['success' => true, 'status' => 'rejected']);
+        }
+
+        if ($action === 'approve') {
+            $request->validate(['assessed_value' => 'required|numeric|min:1']);
+            $assessedValue = (float) $request->input('assessed_value');
+
+            $property->status          = 'clear';
+            $property->estimated_value = $assessedValue;
+            $property->save();
+
+            $property->documents()->where('status', 'Pending')->update(['status' => 'Verified']);
+
+            $fiscalYear = now()->year . '-' . (now()->year + 1);
+            $exists = TaxPayment::where('property_id', $property->id)
+                ->where('fiscal_year', $fiscalYear)->exists();
+            if (!$exists) {
+                TaxPayment::create([
+                    'user_id'     => $property->user_id,
+                    'property_id' => $property->id,
+                    'fiscal_year' => $fiscalYear,
+                    'amount'      => round($assessedValue * 0.005, 2),
+                    'paid_at'     => null,
+                ]);
+            }
+
+            return response()->json(['success' => true, 'status' => 'clear', 'assessed_value' => $assessedValue]);
+        }
+
+        return response()->json(['error' => 'Invalid action'], 422);
     }
 
     public function citizenPurchaseRequest(Request $request)

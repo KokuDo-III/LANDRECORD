@@ -48,7 +48,7 @@ const DOC_TYPES = [
 function RegisterPropertyModal({ onClose, onSuccess }) {
   const [step, setStep] = React.useState(1);
   const [form, setForm] = React.useState({
-    surveyNumber: '', uid: '', docType: '', ownerName: '', city: '', area: '', description: '',
+    surveyNumber: '', uid: '', docType: '', ownerName: '', city: '', area: '', description: '', declaredValue: '',
   });
   const [docFile, setDocFile] = React.useState(null);
   const [submitting, setSubmitting] = React.useState(false);
@@ -63,7 +63,7 @@ function RegisterPropertyModal({ onClose, onSuccess }) {
   }, [onClose]);
 
   const canStep1 = form.surveyNumber.trim() && form.docType && form.ownerName.trim();
-  const canStep2 = form.city.trim() && form.area.trim();
+  const canStep2 = form.city.trim() && form.area.trim() && form.description.trim() && form.declaredValue;
 
   const handleSubmit = async () => {
     setSubmitting(true);
@@ -71,16 +71,26 @@ function RegisterPropertyModal({ onClose, onSuccess }) {
       const r = await window.apiFetch('/api/properties/register', {
         method: 'POST',
         body: JSON.stringify({
-          survey_number: form.surveyNumber,
-          doc_type:      form.docType,
-          owner_name:    form.ownerName,
-          city:          form.city,
-          area_sqft:     form.area,
-          address:       form.description,
+          survey_number:  form.surveyNumber,
+          doc_type:       form.docType,
+          owner_name:     form.ownerName,
+          city:           form.city,
+          area_sqft:      form.area,
+          address:        form.description,
+          declared_value: form.declaredValue,
         }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.message || 'Registration failed');
+
+      if (docFile && d.property_id) {
+        const fd = new FormData();
+        fd.append('file', docFile);
+        fd.append('name', docFile.name);
+        fd.append('type', form.docType || 'Deed');
+        await window.apiFetchFormData(`/api/properties/${d.property_id}/documents`, fd);
+      }
+
       setRefId(d.uid);
       setStep(3);
     } catch (e) {
@@ -220,6 +230,12 @@ function RegisterPropertyModal({ onClose, onSuccess }) {
                 <input className="input-field" placeholder="Street, locality, pin code" value={form.description}
                        onChange={e => set('description', e.target.value)}/>
               </div>
+              <div>
+                <label style={{fontSize:11.5, fontWeight:600, color:'var(--ink-2)', display:'block', marginBottom:6, textTransform:'uppercase', letterSpacing:'0.06em'}}>Your declared value (₹)</label>
+                <input className="input-field" placeholder="e.g. 5000000" type="number" min="0" value={form.declaredValue}
+                       onChange={e => set('declaredValue', e.target.value)}/>
+                <div style={{fontSize:11, color:'var(--mute)', marginTop:4}}>Officer will assess the official value during site visit. This is your self-declaration.</div>
+              </div>
               <div style={{padding:'14px 16px', borderRadius:12, background:'var(--amber-soft)', border:'1px solid #f5ddb0', display:'flex', gap:10, alignItems:'flex-start'}}>
                 <Icon name="Info" size={15} style={{color:'#c97a14', flexShrink:0, marginTop:1}}/>
                 <div style={{fontSize:12, color:'#7a4d0a', lineHeight:1.5}}>
@@ -248,7 +264,7 @@ function RegisterPropertyModal({ onClose, onSuccess }) {
               <div>
                 <div style={{fontSize:18, fontWeight:700, color:'var(--ink-900)'}}>Request submitted!</div>
                 <div style={{fontSize:13, color:'var(--mute)', marginTop:6, lineHeight:1.5}}>
-                  Your property registration request has been filed.<br/>A field officer will verify the parcel within 3–5 days.
+                  Your property is <strong>pending verification</strong>.<br/>A field officer will visit, confirm the value, and activate it within 3–5 days.
                 </div>
               </div>
               <div style={{padding:'12px 20px', borderRadius:12, background:'var(--surface)', border:'1px solid var(--line)', width:'100%'}}>
@@ -280,7 +296,7 @@ function PropertyList() {
 
   if (loading) return <div className="p-8">Loading properties...</div>;
 
-  const statusMap = { clear:'active', disputed:'disputed', suspended:'suspended', mutation_pending:'pending' };
+  const statusMap = { clear:'active', disputed:'disputed', suspended:'suspended', mutation_pending:'pending', pending_verification:'pending', rejected:'suspended' };
   const filtered = (props || []).filter(p => {
     const q = search.toLowerCase();
     const matchSearch = !q || p.uid?.toLowerCase().includes(q) || p.address?.toLowerCase().includes(q) || p.survey_number?.toLowerCase().includes(q);
