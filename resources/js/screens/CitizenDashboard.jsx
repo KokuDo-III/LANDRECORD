@@ -42,6 +42,7 @@ function SectionHeader({ title, sub, action }) {
 
 function CitizenDashboard() {
   const navigate = useNavigate();
+  const { user } = window.useAuth ? window.useAuth() : { user: null };
   const { toast, Toasts } = window.useToast();
   const { data, loading } = window.useApi('/api/citizen/dashboard', null);
 
@@ -82,7 +83,7 @@ function CitizenDashboard() {
       <Toasts/>
       <PageHeader
         eyebrow="Citizen overview"
-        title={<>Welcome back, <span className="display-italic">Aarav</span>.</>}
+        title={<>Welcome back, <span className="display-italic">{user?.name?.split(' ')[0] || 'there'}</span>.</>}
         subtitle="Your records are up to date. Review pending tax dues before the late fee window closes."
         action={
           <div className="flex gap-2.5">

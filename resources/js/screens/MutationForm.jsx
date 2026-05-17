@@ -60,7 +60,20 @@ function MutationForm() {
         method: 'POST',
         body: JSON.stringify({ property_id: selectedId, to_user_email: toEmail || 'officer@test.com', reason }),
       });
-      if (!r.ok) { const d = await r.json(); throw new Error(d.message || 'Submission failed'); }
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message || 'Submission failed');
+
+      const mutationId = d.mutation?.id;
+      if (mutationId && files.length > 0) {
+        for (const f of files) {
+          const fd = new FormData();
+          fd.append('file', f.file);
+          fd.append('name', f.name);
+          fd.append('type', 'Deed');
+          await window.apiFetchFormData(`/api/mutations/${mutationId}/documents`, fd);
+        }
+      }
+
       setSubmitted(true);
     } catch(e) {
       setSubmitError(e.message);

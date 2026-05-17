@@ -147,7 +147,7 @@ function CitizenDocuments() {
                     <td className="text-[12.5px] text-ink-500">{d.date}</td>
                     <td><StatusBadge status={d.status === 'Verified' ? 'verified' : 'pending'}/></td>
                     <td className="text-right">
-                      <button onClick={() => { toast(`Downloading ${d.name}…`); }}
+                      <button onClick={() => window.downloadDoc(d.id, d.name)}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium text-ink-600 hover:text-ink-900 hover:bg-ink-50 transition-colors"
                               style={{border:'1px solid var(--line)'}}>
                         <Icon name="Download" size={12}/> Download

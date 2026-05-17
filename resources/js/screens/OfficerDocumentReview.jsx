@@ -38,18 +38,39 @@ function OfficerDocumentReview() {
       .catch(() => setLoading(false));
   }, []);
 
-  const getDocs = (mutId) => docStates[mutId] || DOCS_TEMPLATE.map(d => ({ ...d }));
+  const mapApiDoc = (d) => ({
+    id: d.id,
+    n: d.name,
+    s: d.status || 'pending',
+    m: [d.type, d.size].filter(Boolean).join(' · ') || 'Uploaded document',
+  });
 
-  const toggleDoc = (docName) => {
+  const getDocs = (row) => {
+    if (!row) return [];
+    if (docStates[row.mutId]) return docStates[row.mutId];
+    const apiDocs = row.documents || [];
+    if (apiDocs.length > 0) return apiDocs.map(mapApiDoc);
+    return DOCS_TEMPLATE.map(d => ({ ...d }));
+  };
+
+  const toggleDoc = async (doc) => {
     if (!selected) return;
+    const newStatus = doc.s === 'verified' ? 'pending' : 'verified';
+    const newMeta   = newStatus === 'verified' ? 'Manually verified' : 'Manually unverified';
     setDocStates(prev => {
-      const docs = getDocs(selected.mutId).map(d =>
-        d.n === docName
-          ? { ...d, s: d.s === 'verified' ? 'pending' : 'verified', m: d.s === 'verified' ? 'Manually unverified' : 'Manually verified' }
-          : d
+      const docs = getDocs(selected).map(d =>
+        d.n === doc.n ? { ...d, s: newStatus, m: newMeta } : d
       );
       return { ...prev, [selected.mutId]: docs };
     });
+    if (doc.id) {
+      try {
+        await window.apiFetch(`/api/documents/${doc.id}/verify`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: newStatus }),
+        });
+      } catch (_) {}
+    }
   };
 
   const toggleCheck = (i) => {
@@ -84,7 +105,7 @@ function OfficerDocumentReview() {
     return !q || r.id?.toLowerCase().includes(q) || r.uid?.toLowerCase().includes(q) || r.owner?.toLowerCase().includes(q);
   });
 
-  const currentDocs     = selected ? getDocs(selected.mutId) : [];
+  const currentDocs     = selected ? getDocs(selected) : [];
   const verifiedCount   = currentDocs.filter(d => d.s === 'verified').length;
   const allVerified     = verifiedCount === currentDocs.length && currentDocs.length > 0;
   const currentChecks   = selected ? (checks[selected.mutId] || {}) : {};
@@ -142,7 +163,7 @@ function OfficerDocumentReview() {
               <div className="p-6 text-[13px] text-ink-500 text-center">{search ? `No results for "${search}"` : 'No mutations awaiting document review.'}</div>
             )}
             {filtered.map(r => {
-              const docs  = getDocs(r.mutId);
+              const docs  = getDocs(r);
               const vCount = docs.filter(d => d.s === 'verified').length;
               const isSelected = selected?.mutId === r.mutId;
               return (
@@ -256,7 +277,7 @@ function OfficerDocumentReview() {
                     <div>
                       <div className="flex items-center justify-between mb-3">
                         <div className="text-[11px] uppercase tracking-wider text-ink-500 font-semibold">Documents</div>
-                        <button onClick={() => toast('All documents packaged — download started')}
+                        <button onClick={() => currentDocs.filter(d => d.id).forEach(d => window.downloadDoc(d.id, d.n))}
                                 className="text-[11.5px] text-ink-700 underline underline-offset-2">Download all</button>
                       </div>
                       <div className="space-y-2">
@@ -271,14 +292,14 @@ function OfficerDocumentReview() {
                               <div className="text-[12.5px] text-ink-900 font-medium truncate">{doc.n}</div>
                               <div className="text-[10.5px] text-ink-500 font-mono mt-0.5">{doc.m}</div>
                             </div>
-                            <button onClick={() => toggleDoc(doc.n)}
+                            <button onClick={() => toggleDoc(doc)}
                                     className="text-[11px] px-2.5 py-1 rounded-full font-semibold shrink-0"
                                     style={doc.s === 'verified'
                                       ? { background: 'var(--red-soft)', color: 'var(--red)' }
                                       : { background: '#dde9fb', color: '#1f4d99' }}>
                               {doc.s === 'verified' ? 'Unverify' : 'Verify'}
                             </button>
-                            <button onClick={() => toast(`"${doc.n}" download started`)} className="text-ink-400 hover:text-ink-900 p-1 shrink-0">
+                            <button onClick={() => doc.id ? window.downloadDoc(doc.id, doc.n) : toast(`"${doc.n}" has no file attached`, 'error')} className="text-ink-400 hover:text-ink-900 p-1 shrink-0">
                               <Icon name="Download" size={13}/>
                             </button>
                           </div>

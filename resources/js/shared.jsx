@@ -68,10 +68,46 @@ function useAuth() {
   return { user, login, logout, isLoggedIn: !!user };
 }
 
+function apiFetchFormData(url, formData) {
+  const token = getToken();
+  return fetch(url, {
+    method: 'POST',
+    headers: {
+      'Accept': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+    },
+    body: formData,
+  });
+}
+
+async function downloadDoc(id, name) {
+  try {
+    const token = getToken();
+    const r = await fetch(`/api/documents/${id}/download`, {
+      headers: {
+        'Accept': '*/*',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+      },
+    });
+    if (!r.ok) throw new Error('File not found');
+    const blob = await r.blob();
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    alert('Download failed: ' + e.message);
+  }
+}
+
 // Expose on window so screens (non-module JSX) can access them
 window.useApi = useApi;
 window.useAuth = useAuth;
 window.apiFetch = apiFetch;
+window.apiFetchFormData = apiFetchFormData;
+window.downloadDoc = downloadDoc;
 
 // Light cream/forest theme. Each portal uses the same chrome with role-specific nav.
 
@@ -83,16 +119,17 @@ const NAV = {
     sections: [
       { label: 'Records', items: [
         { name:'Dashboard',     icon:'LayoutDashboard', key:'dashboard',  path:'/citizen/dashboard' },
-        { name:'My Properties', icon:'Home',            key:'properties', path:'/citizen/properties', count: 4 },
+        { name:'My Properties', icon:'Home',            key:'properties', path:'/citizen/properties' },
         { name:'Documents',     icon:'FileText',        key:'documents',  path:'/citizen/documents' },
       ]},
       { label: 'Finance', items: [
-        { name:'Pay Taxes',  icon:'CreditCard',     key:'taxes',     path:'/citizen/taxes', count: 2 },
+        { name:'Pay Taxes',  icon:'CreditCard',     key:'taxes',     path:'/citizen/taxes' },
         { name:'Receipts',   icon:'Receipt',        key:'receipts',  path:'/citizen/receipts' },
       ]},
       { label: 'Governance', items: [
-        { name:'Mutations',  icon:'GitPullRequest', key:'mutations', path:'/citizen/mutations/new' },
-        { name:'Disputes',   icon:'Scale',          key:'disputes',  path:'/citizen/disputes' },
+        { name:'Mutations',    icon:'GitPullRequest', key:'mutations',    path:'/citizen/mutations' },
+        { name:'Disputes',     icon:'Scale',          key:'disputes',     path:'/citizen/disputes' },
+        { name:'Marketplace',  icon:'Store',          key:'marketplace',  path:'/citizen/marketplace' },
       ]},
     ]
   },
@@ -184,6 +221,26 @@ function Sidebar({ portal='citizen', activeKey }) {
   const displaySub  = storedUser ? `${storedUser.role} · ${storedUser.zone || 'Bengaluru'}` : cfg.user.sub;
   const initials = displayName.split(' ').map(w => w[0]).slice(0,2).join('');
 
+  const [citizenBadges, setCitizenBadges] = useState(null);
+  useEffect(() => {
+    if (portal !== 'citizen') return;
+    window.apiFetch('/api/citizen/dashboard')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => d && setCitizenBadges({
+        properties: d.stats?.[0]?.value ?? null,
+        taxes: d.unpaidTaxCount || null,
+      }))
+      .catch(() => {});
+  }, [portal]);
+
+  const getBadgeCount = (it) => {
+    if (portal === 'citizen' && citizenBadges !== null) {
+      if (it.key === 'properties') return citizenBadges.properties;
+      if (it.key === 'taxes') return citizenBadges.taxes;
+    }
+    return it.count ?? null;
+  };
+
   const handleLogout = async () => {
     try { await logout(); } catch (_) {}
     localStorage.removeItem('tl_token');
@@ -220,8 +277,8 @@ function Sidebar({ portal='citizen', activeKey }) {
                      onClick={() => it.path && navigate(it.path)} style={{cursor:'pointer'}}>
                   <Icon name={it.icon} size={17} stroke={isActive?2:1.7}/>
                   <span className="flex-1">{it.name}</span>
-                  {it.count != null && (
-                    <span className="nav-count" style={ it.badge==='bad' ? {background:'var(--red-soft)', color:'var(--red)', borderColor:'transparent'} : {} }>{it.count}</span>
+                  {getBadgeCount(it) != null && (
+                    <span className="nav-count" style={ it.badge==='bad' ? {background:'var(--red-soft)', color:'var(--red)', borderColor:'transparent'} : {} }>{getBadgeCount(it)}</span>
                   )}
                 </div>
               );

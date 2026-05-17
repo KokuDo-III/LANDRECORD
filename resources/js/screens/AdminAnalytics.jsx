@@ -8,10 +8,29 @@ function AdminAnalytics() {
   const [fraudSearch, setFraudSearch] = React.useState('');
   const { data, loading } = window.useApi(`/api/admin/analytics?period=${period}`, null);
 
-  if (!data) return <div className="p-8">Loading...</div>;
+  if (loading || !data || !data.kpis || data.kpis.length < 3) return (
+    <PortalFrame portal="admin" activeKey="analytics" crumbs={['Overview','Deep Analytics']}>
+      <div className="px-8 py-10 grid grid-cols-4 gap-5 animate-pulse">
+        {[0,1,2,3].map(i => <div key={i} className="card h-40" style={{background:'var(--line)'}}/>)}
+      </div>
+    </PortalFrame>
+  );
+
   const fraud = (data.fraudFlags || []).filter(f =>
     !fraudSearch || f.uid?.toLowerCase().includes(fraudSearch.toLowerCase()) || f.rule?.toLowerCase().includes(fraudSearch.toLowerCase())
   );
+
+  const stageCounts = data.stageCounts || {};
+  const pipelineStages = [
+    { l:'Pending Review',        key:'Pending Review',        c:'#8a8f82' },
+    { l:'Doc Verification',      key:'Document Verification', c:'#2b6dd0' },
+    { l:'Field Inspection',      key:'Field Inspection',      c:'#22a559' },
+    { l:'Legal Review',          key:'Legal Review',          c:'#7a55d6' },
+    { l:'Senior Review',         key:'Senior Review',         c:'#c97a14' },
+    { l:'Approved',              key:'Approved',              c:'#0e1812' },
+    { l:'Rejected',              key:'Rejected',              c:'#b53224' },
+  ];
+  const maxStageCount = Math.max(1, ...pipelineStages.map(s => stageCounts[s.key] || 0));
 
   const handleExport = () => {
     window.downloadCSV('analytics_report.csv', [
@@ -54,7 +73,7 @@ function AdminAnalytics() {
             { i:'Database',    c:'#2b6dd0', l:data.kpis[0].label, v:data.kpis[0].value, d:'+1.2% MoM',  up:true,  spark:[120,124,128,131,135,138,142] },
             { i:'IndianRupee', c:'#22a559', l:data.kpis[1].label, v:data.kpis[1].value, d:'+18.4% YoY', up:true,  spark:[40,52,58,62,68,74,84] },
             { i:'Clock',       c:'#c97a14', l:data.kpis[2].label, v:data.kpis[2].value, d:'-6.1% w/w',  up:false, spark:[180,170,165,158,150,144,143] },
-            { i:'ShieldAlert', c:'#b53224', l:'Fraud flags',       v:data.fraudFlags.length, d:'+12 today', up:false, spark:[28,30,32,34,38,42,48] },
+            { i:'ShieldAlert', c:'#b53224', l:'Fraud flags',       v:(data.fraudFlags||[]).length, d:'+12 today', up:false, spark:[28,30,32,34,38,42,48] },
           ].map((k,i)=>(
             <div key={i} className="card overflow-hidden flex flex-col" style={{background:`linear-gradient(160deg, #fff 60%, ${k.c}0a 100%)`}}>
               {/* colored top bar */}
@@ -192,25 +211,21 @@ function AdminAnalytics() {
             <h3 className="display text-[20px] text-ink-900 leading-none">Mutation pipeline</h3>
             <div className="text-[11.5px] text-ink-500 mt-1.5 mb-5">Current load across 7 stages</div>
             <div className="space-y-4">
-              {[
-                { l:'Submitted',          n:284, pct:62, c:'#8a8f82' },
-                { l:'Doc Verification',   n:412, pct:90, c:'#2b6dd0' },
-                { l:'Field Verification', n:298, pct:65, c:'#22a559' },
-                { l:'Legal Review',       n:184, pct:40, c:'#7a55d6' },
-                { l:'Senior Review',      n:127, pct:28, c:'#c97a14' },
-                { l:'Approved (week)',    n:341, pct:74, c:'#0e1812' },
-                { l:'Rejected (week)',    n:18,  pct:4,  c:'#b53224' },
-              ].map((s,i)=>(
-                <div key={i} onClick={() => navigate('/officer/mutations')} style={{cursor:'pointer'}}>
-                  <div className="flex items-center justify-between text-[12.5px] mb-1.5">
-                    <span className="text-ink-900 flex items-center gap-2"><span className="dot" style={{background:s.c}}/>{s.l}</span>
-                    <span className="font-mono text-ink-900">{s.n}</span>
+              {pipelineStages.map((s,i)=>{
+                const n = stageCounts[s.key] || 0;
+                const pct = Math.round((n / maxStageCount) * 100);
+                return (
+                  <div key={i} onClick={() => navigate('/officer/mutations')} style={{cursor:'pointer'}}>
+                    <div className="flex items-center justify-between text-[12.5px] mb-1.5">
+                      <span className="text-ink-900 flex items-center gap-2"><span className="dot" style={{background:s.c}}/>{s.l}</span>
+                      <span className="font-mono text-ink-900">{n}</span>
+                    </div>
+                    <div className="h-1.5 rounded-full overflow-hidden" style={{background:'var(--line)'}}>
+                      <div className="h-full rounded-full" style={{width:`${pct}%`, background:s.c}}/>
+                    </div>
                   </div>
-                  <div className="h-1.5 rounded-full overflow-hidden" style={{background:'var(--line)'}}>
-                    <div className="h-full rounded-full" style={{width:`${s.pct}%`, background:s.c}}/>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

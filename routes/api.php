@@ -45,7 +45,10 @@ Route::middleware(['auth:sanctum'])->group(function () {
     });
 
     Route::get('/citizen/dashboard',  [ApiController::class, 'citizenDashboard']);
-    Route::get('/citizen/taxes',      [ApiController::class, 'citizenTaxes']);
+    Route::get('/citizen/taxes',         [ApiController::class, 'citizenTaxes']);
+    Route::get('/citizen/mutations',     [ApiController::class, 'citizenMutations']);
+    Route::get('/marketplace',           [ApiController::class, 'marketplace']);
+    Route::patch('/properties/{id}/listing', [ApiController::class, 'toggleListing']);
     Route::post('/citizen/taxes/{id}/pay', [ApiController::class, 'payTax']);
     Route::get('/citizen/documents',  [ApiController::class, 'citizenDocuments']);
     Route::get('/citizen/receipts',   [ApiController::class, 'citizenReceipts']);
@@ -53,7 +56,12 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::post('/citizen/disputes',  [ApiController::class, 'citizenFileDispute']);
     Route::get('/properties',         [ApiController::class, 'properties']);
     Route::get('/properties/{id}',    [ApiController::class, 'propertyDetail']);
-    Route::post('/mutations',         [ApiController::class, 'submitMutation']);
+    Route::post('/mutations',                       [ApiController::class, 'submitMutation']);
+    Route::post('/mutations/{id}/documents',        [ApiController::class, 'uploadMutationDocument']);
+    Route::get('/documents/{id}/download',          [ApiController::class, 'downloadDocument']);
+    Route::post('/properties/register',         [ApiController::class, 'registerProperty']);
+    Route::post('/citizen/purchase-request',    [ApiController::class, 'citizenPurchaseRequest']);
+    Route::patch('/documents/{id}/verify',      [ApiController::class, 'verifyDocument']);
     
     Route::get('/officer/dashboard', [ApiController::class, 'officerDashboard']);
     Route::get('/officer/mutations', [ApiController::class, 'officerMutations']);

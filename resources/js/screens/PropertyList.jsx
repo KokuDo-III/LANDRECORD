@@ -52,7 +52,7 @@ function RegisterPropertyModal({ onClose, onSuccess }) {
   });
   const [docFile, setDocFile] = React.useState(null);
   const [submitting, setSubmitting] = React.useState(false);
-  const [refId] = React.useState('REG-' + Math.random().toString(36).slice(2,8).toUpperCase());
+  const [refId, setRefId] = React.useState('');
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
@@ -67,9 +67,27 @@ function RegisterPropertyModal({ onClose, onSuccess }) {
 
   const handleSubmit = async () => {
     setSubmitting(true);
-    await new Promise(r => setTimeout(r, 1400));
-    setSubmitting(false);
-    setStep(3);
+    try {
+      const r = await window.apiFetch('/api/properties/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          survey_number: form.surveyNumber,
+          doc_type:      form.docType,
+          owner_name:    form.ownerName,
+          city:          form.city,
+          area_sqft:     form.area,
+          address:       form.description,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message || 'Registration failed');
+      setRefId(d.uid);
+      setStep(3);
+    } catch (e) {
+      alert(e.message || 'Registration failed. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const overlay = {

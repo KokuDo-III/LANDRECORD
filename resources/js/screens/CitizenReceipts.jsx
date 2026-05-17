@@ -146,7 +146,15 @@ function CitizenReceipts() {
                     </td>
                     <td className="text-right">
                       {p.status === 'paid' ? (
-                        <button onClick={() => toast(`Downloading ${p.receipt_number}…`)}
+                        <button onClick={() => window.downloadCSV(`receipt_${p.receipt_number}.csv`, [{
+                                  receipt_number: p.receipt_number,
+                                  property_uid:   p.property?.uid || '—',
+                                  address:        p.property?.address || '—',
+                                  fiscal_year:    p.fiscal_year,
+                                  amount:         fmt(p.amount),
+                                  paid_on:        p.paid_at,
+                                  status:         'PAID',
+                                }])}
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium text-ink-600 hover:text-ink-900 hover:bg-ink-50 transition-colors"
                                 style={{border:'1px solid var(--line)'}}>
                           <Icon name="Download" size={12}/> Receipt
