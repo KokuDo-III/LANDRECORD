@@ -14,4 +14,5 @@ class Mutation extends Model
     public function property()  { return $this->belongsTo(Property::class); }
     public function fromUser()  { return $this->belongsTo(User::class, 'from_user_id'); }
     public function toUser()    { return $this->belongsTo(User::class, 'to_user_id'); }
+    public function documents() { return $this->hasMany(Document::class); }
 }

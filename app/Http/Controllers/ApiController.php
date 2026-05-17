@@ -382,6 +382,27 @@ class ApiController extends Controller
         ]);
     }
 
+    public function officerBadges(Request $request)
+    {
+        $mutationsCount = Mutation::whereNotIn('stage', ['Approved', 'Rejected'])->count();
+        $disputesCount = Dispute::whereIn('status', ['Open', 'In Progress'])->count();
+        
+        $fraudCount = 0;
+        $fraudResponse = $this->officerFraud($request);
+        if ($fraudResponse->getStatusCode() === 200) {
+            $data = json_decode($fraudResponse->getContent(), true);
+            if (isset($data['flags'])) {
+                $fraudCount = count($data['flags']);
+            }
+        }
+
+        return response()->json([
+            'mutations' => $mutationsCount,
+            'disputes' => $disputesCount,
+            'fraud' => $fraudCount,
+        ]);
+    }
+
     public function officerFraud(Request $request)
     {
         if (!PlatformSetting::flag('fraud_detection', true)) {

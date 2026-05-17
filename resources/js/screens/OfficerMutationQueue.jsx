@@ -29,7 +29,6 @@ const STAGE_LABELS = {
   'Senior Review':        'Senior Review',
   'Approved':             'Mutation Registered',
 };
-const STAGE_KEYS = ['submitted','doc','field','legal','senior','approved'];
 
 function buildTimeline(rawStage) {
   if (rawStage === 'Rejected') {
@@ -111,7 +110,7 @@ function OfficerMutationQueue() {
         const updated = { ...selected, rawStage: d.stage, stage: stageToKey(d.stage) };
         setRows(prev => prev.map(row => row.mutId === selected.mutId ? { ...row, ...updated } : row));
         setSelected(updated);
-        if (action === 'reject') { toast(`${selected.id} rejected`, 'error'); setOpen(false); }
+        if (action === 'reject') { toast(`${selected.id} has been rejected`); setOpen(false); }
         else { toast(`${selected.id} → ${d.stage}`); }
         if (d.stage === 'Approved') setOpen(false);
       }
@@ -414,36 +413,46 @@ function OfficerMutationQueue() {
                     </div>
                   </div>
 
-                  {/* Documents */}
+                  {/* Documents — real data from API */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <div className="text-[10.5px] uppercase tracking-wider text-ink-500">Documents</div>
-                      <button onClick={() => toast('All documents packaged — download started')}
-                              className="text-[11.5px] text-ink-900 underline underline-offset-2">Download all</button>
+                      <div className="text-[10.5px] uppercase tracking-wider text-ink-500">
+                        Documents ({(selected.documents || []).length})
+                      </div>
+                      {(selected.documents || []).length > 0 && (
+                        <button onClick={() => toast('Packaging all documents for download…')}
+                                className="text-[11.5px] text-ink-900 underline underline-offset-2">
+                          Download all
+                        </button>
+                      )}
                     </div>
-                    <div className="space-y-1.5">
-                      {[
-                        { n:'Sale_Deed.pdf',                s:'verified', m:'AI-verified · hash match' },
-                        { n:'Encumbrance_Certificate.pdf',  s:'verified', m:'SR-04 record · match' },
-                        { n:'Buyer_Aadhaar_Masked.pdf',     s:'pending',  m:'awaiting UIDAI ping' },
-                        { n:'No_Objection_Certificate.pdf', s:'verified', m:'co-owner signature ok' },
-                      ].map((d,i)=>(
-                        <div key={i} className="flex items-center gap-3 p-2.5 rounded-xl"
-                             style={{background:'var(--surface-warm)', border:'1px solid var(--line)'}}>
-                          <div className="w-8 h-9 rounded-md flex items-center justify-center" style={{background:'var(--ink)', color:'#fbf9f0'}}>
-                            <Icon name="FileText" size={13}/>
+                    {(selected.documents || []).length === 0 ? (
+                      <div className="text-[12.5px] text-ink-400 text-center py-4 rounded-xl"
+                           style={{background:'var(--surface-warm)', border:'1px solid var(--line)'}}>
+                        No documents uploaded for this mutation yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {(selected.documents || []).map((d, i) => (
+                          <div key={i} className="flex items-center gap-3 p-2.5 rounded-xl"
+                               style={{background:'var(--surface-warm)', border:'1px solid var(--line)'}}>
+                            <div className="w-8 h-9 rounded-md flex items-center justify-center"
+                                 style={{background:'var(--ink)', color:'#fbf9f0'}}>
+                              <Icon name="FileText" size={13}/>
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-[12.5px] text-ink-900 font-medium truncate">{d.name}</div>
+                              <div className="text-[10.5px] text-ink-500 font-mono">{d.type} · {d.size ? (d.size / 1024).toFixed(0) + ' KB' : '—'}</div>
+                            </div>
+                            <StatusBadge status={d.status === 'Verified' ? 'verified' : 'pending'}/>
+                            <button onClick={() => toast(`Downloading "${d.name}"…`)}
+                                    className="text-ink-400 hover:text-ink-900 p-1">
+                              <Icon name="Download" size={13}/>
+                            </button>
                           </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="text-[12.5px] text-ink-900 font-medium truncate">{d.n}</div>
-                            <div className="text-[10.5px] text-ink-500 font-mono">{d.m}</div>
-                          </div>
-                          <StatusBadge status={d.s}/>
-                          <button onClick={() => toast(`"${d.n}" download started`)} className="text-ink-400 hover:text-ink-900 p-1">
-                            <Icon name="Download" size={13}/>
-                          </button>
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Workflow timeline — dynamic from actual stage */}

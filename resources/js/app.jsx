@@ -16,6 +16,8 @@ import './screens/CitizenDocuments.jsx';
 import './screens/CitizenReceipts.jsx';
 import './screens/CitizenDisputes.jsx';
 import './screens/CitizenPayTaxes.jsx';
+import './screens/CitizenMarketplace.jsx';
+import './screens/CitizenMutationTracker.jsx';
 import './screens/OfficerDashboard.jsx';
 import './screens/OfficerMutationQueue.jsx';
 import './screens/OfficerDisputes.jsx';
@@ -194,7 +196,7 @@ function App() {
 
   const {
     LoginScreen, CitizenDashboard, PropertyList, PropertyDetail, MutationForm,
-    CitizenDocuments, CitizenReceipts, CitizenDisputes, CitizenPayTaxes,
+    CitizenDocuments, CitizenReceipts, CitizenDisputes, CitizenPayTaxes, CitizenMarketplace, CitizenMutationTracker,
     OfficerDashboard, OfficerMutationQueue, OfficerDisputes,
     OfficerFraudMonitor, OfficerDocumentReview, OfficerFieldVisits,
     AdminAnalytics, AdminAuction, AdminDashboard, AdminProperties, AdminZones,
@@ -213,7 +215,9 @@ function App() {
           <Route path="/citizen/properties"     element={<PR portal="citizen" dashboardPath="/citizen/dashboard"><ErrorBoundary><PropertyList /></ErrorBoundary></PR>} />
           <Route path="/citizen/properties/:id" element={<PR portal="citizen" dashboardPath="/citizen/dashboard"><ErrorBoundary><PropertyDetail /></ErrorBoundary></PR>} />
           <Route path="/citizen/mutations/new"  element={<PR portal="citizen" dashboardPath="/citizen/dashboard"><ErrorBoundary><MutationForm /></ErrorBoundary></PR>} />
+          <Route path="/citizen/mutations"      element={<PR portal="citizen" dashboardPath="/citizen/dashboard"><ErrorBoundary><CitizenMutationTracker /></ErrorBoundary></PR>} />
           <Route path="/citizen/taxes"          element={<PR portal="citizen" dashboardPath="/citizen/dashboard"><ErrorBoundary><CitizenPayTaxes /></ErrorBoundary></PR>} />
+          <Route path="/citizen/marketplace"    element={<PR portal="citizen" dashboardPath="/citizen/dashboard"><ErrorBoundary><CitizenMarketplace /></ErrorBoundary></PR>} />
           <Route path="/citizen/documents"      element={<PR portal="citizen" dashboardPath="/citizen/dashboard"><ErrorBoundary><CitizenDocuments /></ErrorBoundary></PR>} />
           <Route path="/citizen/receipts"       element={<PR portal="citizen" dashboardPath="/citizen/dashboard"><ErrorBoundary><CitizenReceipts /></ErrorBoundary></PR>} />
           <Route path="/citizen/disputes"       element={<PR portal="citizen" dashboardPath="/citizen/dashboard"><ErrorBoundary><CitizenDisputes /></ErrorBoundary></PR>} />

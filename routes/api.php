@@ -68,6 +68,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::get('/officer/disputes', [ApiController::class, 'officerDisputes']);
     Route::patch('/officer/disputes/{id}', [ApiController::class, 'updateDispute']);
     Route::get('/officer/fraud', [ApiController::class, 'officerFraud']);
+    Route::get('/officer/badges', [ApiController::class, 'officerBadges']);
     Route::patch('/officer/fraud/{id}/dismiss', [ApiController::class, 'dismissFraudFlag']);
     
     Route::patch('/mutations/{id}/stage', [ApiController::class, 'updateMutation']);

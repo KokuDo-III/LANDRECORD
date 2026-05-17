@@ -222,21 +222,34 @@ function Sidebar({ portal='citizen', activeKey }) {
   const initials = displayName.split(' ').map(w => w[0]).slice(0,2).join('');
 
   const [citizenBadges, setCitizenBadges] = useState(null);
+  const [officerBadges, setOfficerBadges] = useState(null);
+  
   useEffect(() => {
-    if (portal !== 'citizen') return;
-    window.apiFetch('/api/citizen/dashboard')
-      .then(r => r.ok ? r.json() : null)
-      .then(d => d && setCitizenBadges({
-        properties: d.stats?.[0]?.value ?? null,
-        taxes: d.unpaidTaxCount || null,
-      }))
-      .catch(() => {});
+    if (portal === 'citizen') {
+      window.apiFetch('/api/citizen/dashboard')
+        .then(r => r.ok ? r.json() : null)
+        .then(d => d && setCitizenBadges({
+          properties: d.stats?.[0]?.value ?? null,
+          taxes: d.unpaidTaxCount || null,
+        }))
+        .catch(() => {});
+    } else if (portal === 'officer') {
+      window.apiFetch('/api/officer/badges')
+        .then(r => r.ok ? r.json() : null)
+        .then(d => d && setOfficerBadges(d))
+        .catch(() => {});
+    }
   }, [portal]);
 
   const getBadgeCount = (it) => {
     if (portal === 'citizen' && citizenBadges !== null) {
       if (it.key === 'properties') return citizenBadges.properties;
       if (it.key === 'taxes') return citizenBadges.taxes;
+    }
+    if (portal === 'officer' && officerBadges !== null) {
+      if (it.key === 'mutations') return officerBadges.mutations;
+      if (it.key === 'disputes') return officerBadges.disputes;
+      if (it.key === 'fraud') return officerBadges.fraud;
     }
     return it.count ?? null;
   };
@@ -322,7 +335,7 @@ function Sidebar({ portal='citizen', activeKey }) {
   );
 }
 
-function TopBar({ crumbs=[], action, search=true }) {
+function TopBar({ portal, crumbs=[], action, search=true }) {
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const { toast, Toasts } = useToast();
@@ -330,10 +343,16 @@ function TopBar({ crumbs=[], action, search=true }) {
   const handleSearch = (e) => {
     if (e.key === 'Enter' && q.trim()) {
       const term = q.trim().toLowerCase();
-      // Route based on what looks like
-      if (term.startsWith('prp-') || term.startsWith('blr/')) navigate('/citizen/properties');
-      else if (term.startsWith('mut-')) navigate('/officer/mutations');
-      else navigate('/citizen/properties');
+      // Route based on portal boundaries
+      if (portal === 'officer') {
+        navigate('/officer/mutations');
+      } else if (portal === 'admin') {
+        navigate('/admin/properties');
+      } else {
+        if (term.startsWith('prp-') || term.startsWith('blr/')) navigate('/citizen/properties');
+        else if (term.startsWith('mut-')) navigate('/citizen/mutations');
+        else navigate('/citizen/properties');
+      }
       setQ('');
     }
   };
@@ -428,7 +447,7 @@ function PortalFrame({ portal, activeKey, crumbs, action, children, search=true 
     <Screen>
       <Sidebar portal={portal} activeKey={activeKey}/>
       <div className="flex-1 flex flex-col min-w-0">
-        <TopBar crumbs={crumbs} action={action} search={search}/>
+        <TopBar portal={portal} crumbs={crumbs} action={action} search={search}/>
         <div className="flex-1 overflow-auto">{children}</div>
       </div>
     </Screen>
