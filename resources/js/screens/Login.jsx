@@ -16,12 +16,9 @@ function LoginScreen() {
   const { login } = window.useAuth();
 
   const roleRedirect = (role) => ({
-    citizen:      '/citizen/dashboard',
-    officer:      '/officer/dashboard',
-    field_officer:'/officer/dashboard',
-    doc_officer:  '/officer/dashboard',
-    sub_registrar:'/officer/dashboard',
-    admin:        '/admin/dashboard',
+    citizen: '/citizen/dashboard',
+    officer: '/officer/dashboard',
+    admin:   '/admin/dashboard',
   }[role] || '/citizen/dashboard');
 
   const handleSubmit = async (e) => {
@@ -39,11 +36,9 @@ function LoginScreen() {
   };
 
   const quickLogins = [
-    { label: 'Citizen',        email: 'citizen@terraledger.gov.in',     color: '#22a559', icon: 'Home'      },
-    { label: 'Field Officer',  email: 'inspector@terraledger.gov.in',   color: '#22a559', icon: 'MapPin'    },
-    { label: 'Doc Officer',    email: 'docoffice@terraledger.gov.in',   color: '#7a55d6', icon: 'FileCheck' },
-    { label: 'Sub-Registrar',  email: 'subregistrar@terraledger.gov.in',color: '#c97a14', icon: 'Scale'     },
-    { label: 'Registrar',      email: 'registrar@terraledger.gov.in',   color: '#c97a14', icon: 'Settings'  },
+    { label: 'Citizen', email: 'citizen@terraledger.gov.in',  color: '#22a559', icon: 'Home'     },
+    { label: 'Officer', email: 'officer@terraledger.gov.in',  color: '#2b6dd0', icon: 'Shield'   },
+    { label: 'Admin',   email: 'registrar@terraledger.gov.in',color: '#c97a14', icon: 'Settings' },
   ];
 
   const loginAs = async (quickEmail) => {

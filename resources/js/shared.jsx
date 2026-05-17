@@ -152,47 +152,6 @@ const NAV = {
       ]},
     ]
   },
-  field_officer: {
-    role: 'FIELD OFFICER',
-    accent: '#22a559',
-    user: { name: 'Field Inspector', sub: 'Field Officer', initials: 'FI' },
-    sections: [
-      { label: 'Work', items: [
-        { name:'Dashboard',    icon:'LayoutDashboard', key:'dashboard', path:'/officer/dashboard' },
-        { name:'Field Visits', icon:'MapPin',          key:'visits',   path:'/officer/visits' },
-      ]},
-    ]
-  },
-  doc_officer: {
-    role: 'DOC OFFICER',
-    accent: '#7a55d6',
-    user: { name: 'Document Officer', sub: 'Document Verification', initials: 'DO' },
-    sections: [
-      { label: 'Work', items: [
-        { name:'Dashboard',       icon:'LayoutDashboard', key:'dashboard', path:'/officer/dashboard' },
-        { name:'Document Review', icon:'FileCheck',       key:'docs',     path:'/officer/docs' },
-      ]},
-    ]
-  },
-  sub_registrar: {
-    role: 'SUB-REGISTRAR',
-    accent: '#c97a14',
-    user: { name: 'Sub-Registrar', sub: 'Sub-Registrar · HQ', initials: 'SR' },
-    sections: [
-      { label: 'Workload', items: [
-        { name:'Dashboard',      icon:'LayoutDashboard', key:'dashboard', path:'/officer/dashboard' },
-        { name:'Mutation Queue', icon:'GitPullRequest',  key:'mutations', path:'/officer/mutations', count: 23 },
-        { name:'Disputes',       icon:'Scale',           key:'disputes',  path:'/officer/disputes', count: 7 },
-      ]},
-      { label: 'Oversight', items: [
-        { name:'Document Review', icon:'FileCheck', key:'docs',   path:'/officer/docs' },
-        { name:'Field Visits',    icon:'MapPin',    key:'visits', path:'/officer/visits' },
-      ]},
-      { label: 'Risk', items: [
-        { name:'Fraud Monitor', icon:'ShieldAlert', key:'fraud', path:'/officer/fraud', count: 3, badge:'bad' },
-      ]},
-    ]
-  },
   admin: {
     role: 'ADMIN',
     accent: '#c97a14',
@@ -250,18 +209,10 @@ function RolePill({ role, color }) {
 }
 
 function Sidebar({ portal='citizen', activeKey }) {
-  const storedRole = React.useMemo(() => {
-    try { return JSON.parse(localStorage.getItem('tl_user'))?.role; } catch { return null; }
-  }, []);
-  const cfg = NAV[storedRole] || NAV[portal];
+  const cfg = NAV[portal];
   const { logout } = window.useAuth ? window.useAuth() : { logout: () => {} };
   const navigate = useNavigate();
-  const officerRoles = ['officer','field_officer','doc_officer','sub_registrar'];
-  const homeRoute = {
-    citizen: '/citizen/dashboard',
-    admin: '/admin/analytics',
-    ...(officerRoles.reduce((a, r) => ({ ...a, [r]: '/officer/dashboard' }), {})),
-  }[storedRole || portal] || '/login';
+  const homeRoute = { citizen: '/citizen/dashboard', officer: '/officer/dashboard', admin: '/admin/analytics' }[portal] || '/login';
   const storedUser = React.useMemo(() => {
     try { return JSON.parse(localStorage.getItem('tl_user')); } catch { return null; }
   }, []);

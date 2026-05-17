@@ -129,15 +129,7 @@ function ModuleDisabledScreen({ label, portal, dashboardPath }) {
 // on every reload — no async gap where maintenance mode is bypassed.
 function ProtectedRoute({ children, flagKey, flagLabel, portal, dashboardPath, flags, flagsReady }) {
   const token = localStorage.getItem('tl_token');
-  const officerRoles = ['officer','field_officer','doc_officer','sub_registrar'];
-  const userRole = (() => { try { return JSON.parse(localStorage.getItem('tl_user'))?.role; } catch { return null; } })();
   if (!token) return <Navigate to="/login" replace />;
-  if (portal === 'citizen' && userRole && userRole !== 'citizen') {
-    const home = officerRoles.includes(userRole) ? '/officer/dashboard' : '/admin/dashboard';
-    return <Navigate to={home} replace />;
-  }
-  if (portal === 'admin' && userRole && userRole !== 'admin') return <Navigate to="/citizen/dashboard" replace />;
-  if (portal === 'officer' && userRole && !officerRoles.includes(userRole)) return <Navigate to="/citizen/dashboard" replace />;
 
   // Wait for flags to be confirmed before rendering anything
   if (!flagsReady) {

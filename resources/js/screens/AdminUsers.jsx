@@ -2,21 +2,9 @@ import React from 'react';
 if (import.meta.hot) import.meta.hot.decline();
 
 const ROLE_STYLE = {
-  admin:         { bg: '#fbe8d0', color: '#a85a0c', dot: '#c97a14' },
-  officer:       { bg: '#dde9fb', color: '#1f4d99', dot: '#2b6dd0' },
-  field_officer: { bg: '#dbf0e2', color: '#0f5a2a', dot: '#22a559' },
-  doc_officer:   { bg: '#ede8fb', color: '#5a3d99', dot: '#7a55d6' },
-  sub_registrar: { bg: '#fbe8d0', color: '#a85a0c', dot: '#c97a14' },
-  citizen:       { bg: '#efece0', color: '#5a665b', dot: '#8a8f82' },
-};
-
-const ROLE_LABELS = {
-  admin:         'District Registrar',
-  officer:       'Officer (Generic)',
-  field_officer: 'Field Inspector',
-  doc_officer:   'Document Officer',
-  sub_registrar: 'Sub-Registrar',
-  citizen:       'Citizen',
+  admin:   { bg: '#fbe8d0', color: '#a85a0c', dot: '#c97a14' },
+  officer: { bg: '#dde9fb', color: '#1f4d99', dot: '#2b6dd0' },
+  citizen: { bg: '#efece0', color: '#5a665b', dot: '#8a8f82' },
 };
 
 function AdminUsers() {
@@ -93,11 +81,11 @@ function AdminUsers() {
           {/* Filters */}
           <div className="flex items-center gap-3 px-6 py-4 border-b" style={{borderColor:'var(--line)'}}>
             <div className="flex items-center gap-1.5">
-              {['All','admin','sub_registrar','field_officer','doc_officer','officer','citizen'].map(r => (
+              {['All','admin','officer','citizen'].map(r => (
                 <button key={r} onClick={() => setTab(r)}
-                        className="px-3 py-1.5 rounded-full text-[12.5px] font-medium"
+                        className="px-3 py-1.5 rounded-full text-[12.5px] font-medium capitalize"
                         style={tab===r ? {background:'var(--ink)',color:'#fbf9f0'} : {color:'var(--ink-2)'}}>
-                  {ROLE_LABELS[r] || r}{roleCounts[r] != null ? ` · ${roleCounts[r]}` : ''}
+                  {r}{roleCounts[r] != null ? ` · ${roleCounts[r]}` : ''}
                 </button>
               ))}
             </div>
@@ -135,7 +123,7 @@ function AdminUsers() {
                       <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium capitalize"
                             style={{background: rs.bg, color: rs.color}}>
                         <span className="w-1.5 h-1.5 rounded-full" style={{background: rs.dot}}/>
-                        {ROLE_LABELS[u.role] || u.role}
+                        {u.role}
                       </span>
                     </td>
                     <td className="font-mono text-[12.5px] text-ink-900">{u.properties}</td>
@@ -198,8 +186,8 @@ function AdminUsers() {
                 </div>
                 <div className="p-4 rounded-2xl" style={{background:'var(--surface)'}}>
                   <div className="text-[11px] font-bold text-ink-400 uppercase tracking-widest mb-1">Current role</div>
-                  <div className="text-[14px] font-semibold mt-1" style={{color: ROLE_STYLE[selected.role]?.color}}>
-                    {ROLE_LABELS[selected.role] || selected.role}
+                  <div className="text-[14px] font-semibold capitalize mt-1" style={{color: ROLE_STYLE[selected.role]?.color}}>
+                    {selected.role}
                   </div>
                 </div>
               </div>
@@ -213,11 +201,9 @@ function AdminUsers() {
 
                 <div className="space-y-2.5">
                   {[
-                    { role:'citizen',       label:'Citizen',        desc:'Own property access only',                  icon:'User'          },
-                    { role:'field_officer', label:'Field Inspector', desc:'Field visits & property registration review',icon:'MapPin'        },
-                    { role:'doc_officer',   label:'Doc Officer',    desc:'Document verification only',                 icon:'FileCheck'     },
-                    { role:'sub_registrar', label:'Sub-Registrar',  desc:'Full mutation queue, legal & senior stages', icon:'Scale'         },
-                    { role:'admin',         label:'Registrar',      desc:'Full system control',                        icon:'Settings'      },
+                    { role:'citizen', label:'Citizen', desc:'Own property access only',      icon:'User'     },
+                    { role:'officer', label:'Officer', desc:'Mutation review and field work', icon:'Shield'   },
+                    { role:'admin',   label:'Admin',   desc:'Full system control',            icon:'Settings' },
                   ].map(({ role, label, desc, icon }) => {
                     const rs = ROLE_STYLE[role];
                     const active = selected.role === role;
