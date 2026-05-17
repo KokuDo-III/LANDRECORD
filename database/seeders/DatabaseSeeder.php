@@ -3,6 +3,8 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use App\Models\User;
 use App\Models\Property;
 use App\Models\Mutation;
@@ -11,6 +13,7 @@ use App\Models\Dispute;
 use App\Models\Document;
 use App\Models\Auction;
 use App\Models\AuditLog;
+use Database\Factories\DocumentFactory;
 
 class DatabaseSeeder extends Seeder
 {
@@ -48,12 +51,38 @@ class DatabaseSeeder extends Seeder
         if (User::count() <= 3) {
             User::factory(10)->create();
             Property::factory(50)->create();
-            Mutation::factory(20)->create();
+            $mutations = Mutation::factory(20)->create();
             TaxPayment::factory(100)->create();
             Dispute::factory(15)->create();
-            Document::factory(30)->create();
             Auction::factory(10)->create();
-            AuditLog::factory(50)->create();
+
+            // Create real documents (with actual SVG files) for each mutation
+            $docSets = [
+                ['Sale_Deed.pdf',                'Deed'],
+                ['Encumbrance_Certificate.pdf',  'Encumbrance Certificate'],
+                ['Buyer_Aadhaar_Masked.pdf',     'Aadhaar'],
+                ['No_Objection_Certificate.pdf', 'NOC'],
+            ];
+
+            Storage::disk('public')->makeDirectory('mutation-docs');
+
+            foreach ($mutations as $mutation) {
+                foreach ($docSets as [$name, $type]) {
+                    $svg      = DocumentFactory::makeSvg($name, $type);
+                    $filename = 'mutation-docs/' . Str::uuid() . '.svg';
+                    Storage::disk('public')->put($filename, $svg);
+
+                    Document::create([
+                        'mutation_id' => $mutation->id,
+                        'property_id' => $mutation->property_id,
+                        'name'        => $name,
+                        'file_path'   => $filename,
+                        'size'        => strlen($svg),
+                        'type'        => $type,
+                        'status'      => 'Pending',
+                    ]);
+                }
+            }
         }
     }
 }

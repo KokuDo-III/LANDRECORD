@@ -54,13 +54,6 @@ function OfficerFieldVisits() {
       .then(d => {
         const fieldRows = (Array.isArray(d) ? d : []).filter(r => r.stage === 'field');
         setRows(fieldRows);
-        const seed = {}, dates = {};
-        fieldRows.forEach((r, i) => {
-          seed[r.mutId] = i % 3 === 0 ? 'completed' : i % 3 === 1 ? 'scheduled' : 'pending';
-          if (i % 3 === 1) dates[r.mutId] = '2026-05-20';
-        });
-        setVisitStatus(seed);
-        setSchedDate(dates);
         if (fieldRows.length) setSelected(fieldRows[0]);
         setLoading(false);
       })

@@ -1,18 +1,70 @@
 import React from 'react';
 
-const DOCS_TEMPLATE = [
-  { n: 'Sale_Deed.pdf',                s: 'verified', m: 'AI-verified · hash match' },
-  { n: 'Encumbrance_Certificate.pdf',  s: 'verified', m: 'SR-04 record · match' },
-  { n: 'Buyer_Aadhaar_Masked.pdf',     s: 'pending',  m: 'Awaiting UIDAI ping' },
-  { n: 'No_Objection_Certificate.pdf', s: 'pending',  m: 'Co-owner signature missing' },
-];
-
 const CHECKLIST = [
   'Sale deed is registered and stamp duty paid',
   'Encumbrance certificate is clear of dues',
   'Identity documents match property records',
   'No-objection certificate is valid and signed',
 ];
+
+function DocViewerPanel({ doc, onClose }) {
+  const [blobUrl, setBlobUrl] = React.useState(null);
+  const [err, setErr]         = React.useState(false);
+  const [loading, setLoading] = React.useState(true);
+
+  React.useEffect(() => {
+    if (!doc?.id) { setLoading(false); setErr(true); return; }
+    const token = localStorage.getItem('tl_token');
+    fetch(`/api/documents/${doc.id}/download`, {
+      headers: { 'Authorization': `Bearer ${token}`, 'Accept': '*/*' },
+    })
+      .then(r => { if (!r.ok) throw new Error(); return r.blob(); })
+      .then(blob => { setBlobUrl(URL.createObjectURL(blob)); setLoading(false); })
+      .catch(() => { setErr(true); setLoading(false); });
+    return () => { if (blobUrl) URL.revokeObjectURL(blobUrl); };
+  }, [doc?.id]);
+
+  return (
+    <div style={{ position:'fixed', inset:0, zIndex:600, display:'flex', alignItems:'stretch', justifyContent:'flex-end' }}
+         onClick={onClose}>
+      <div style={{ width:'min(780px,90vw)', height:'100%', background:'var(--bg-2)', borderLeft:'1px solid var(--line)',
+                    display:'flex', flexDirection:'column', boxShadow:'-16px 0 48px rgba(14,24,18,0.18)' }}
+           onClick={e => e.stopPropagation()}>
+        {/* Header */}
+        <div style={{ padding:'16px 20px', borderBottom:'1px solid var(--line)', display:'flex', alignItems:'center', gap:12, background:'var(--ink)' }}>
+          <Icon name="FileText" size={16} style={{ color:'#fbf9f0' }}/>
+          <div style={{ flex:1, color:'#fbf9f0', fontWeight:600, fontSize:13, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+            {doc.n}
+          </div>
+          <button onClick={onClose} style={{ background:'rgba(255,255,255,0.1)', border:'none', borderRadius:8, width:30, height:30,
+                                             display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer', color:'rgba(255,255,255,0.7)' }}>
+            <Icon name="X" size={14}/>
+          </button>
+        </div>
+        {/* Viewer */}
+        <div style={{ flex:1, position:'relative', background:'#f0ece0' }}>
+          {loading && (
+            <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', flexDirection:'column', gap:10, color:'var(--mute)' }}>
+              <Icon name="Loader" size={28} style={{ animation:'spin 1s linear infinite' }}/>
+              <div style={{ fontSize:13 }}>Loading document…</div>
+            </div>
+          )}
+          {err && !loading && (
+            <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', flexDirection:'column', gap:10, color:'var(--mute)' }}>
+              <Icon name="FileX" size={36}/>
+              <div style={{ fontSize:13 }}>No file attached to this document</div>
+            </div>
+          )}
+          {blobUrl && !loading && (
+            <iframe src={blobUrl} title={doc.n}
+                    style={{ width:'100%', height:'100%', border:'none' }}
+                    onLoad={() => setLoading(false)}/>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function OfficerDocumentReview() {
   const { toast, Toasts } = window.useToast();
@@ -21,10 +73,11 @@ function OfficerDocumentReview() {
   const [search, setSearch]       = React.useState('');
   const [selected, setSelected]   = React.useState(null);
   const [actioning, setActioning] = React.useState(false);
-  const [docStates, setDocStates] = React.useState({});
-  const [checks, setChecks]       = React.useState({});
-  const [note, setNote]           = React.useState('');
-  const [editNote, setEditNote]   = React.useState(false);
+  const [docStates, setDocStates]     = React.useState({});
+  const [checks, setChecks]           = React.useState({});
+  const [note, setNote]               = React.useState('');
+  const [editNote, setEditNote]       = React.useState(false);
+  const [viewingDoc, setViewingDoc] = React.useState(null);
 
   React.useEffect(() => {
     window.apiFetch('/api/officer/mutations')
@@ -49,8 +102,7 @@ function OfficerDocumentReview() {
     if (!row) return [];
     if (docStates[row.mutId]) return docStates[row.mutId];
     const apiDocs = row.documents || [];
-    if (apiDocs.length > 0) return apiDocs.map(mapApiDoc);
-    return DOCS_TEMPLATE.map(d => ({ ...d }));
+    return apiDocs.map(mapApiDoc);
   };
 
   const toggleDoc = async (doc) => {
@@ -114,6 +166,7 @@ function OfficerDocumentReview() {
   return (
     <PortalFrame portal="officer" activeKey="docs" crumbs={['Verification', 'Document Review']}>
       <Toasts/>
+      {viewingDoc && <DocViewerPanel doc={viewingDoc} onClose={() => setViewingDoc(null)}/>}
       <div className="flex h-full overflow-hidden">
 
         {/* ── Left: list pane ── */}
@@ -240,7 +293,7 @@ function OfficerDocumentReview() {
                     <div className="flex items-center justify-between text-[12px] mb-1.5">
                       <span className="text-ink-700 font-medium">{verifiedCount} of {currentDocs.length} documents verified</span>
                       <span className="font-mono font-bold text-[13px]" style={{ color: allVerified ? '#22a559' : '#2b6dd0' }}>
-                        {Math.round((verifiedCount / currentDocs.length) * 100)}%
+                        {currentDocs.length ? Math.round((verifiedCount / currentDocs.length) * 100) : 0}%
                       </span>
                     </div>
                     <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--line-2)' }}>
@@ -277,9 +330,13 @@ function OfficerDocumentReview() {
                     <div>
                       <div className="flex items-center justify-between mb-3">
                         <div className="text-[11px] uppercase tracking-wider text-ink-500 font-semibold">Documents</div>
-                        <button onClick={() => currentDocs.filter(d => d.id).forEach(d => window.downloadDoc(d.id, d.n))}
-                                className="text-[11.5px] text-ink-700 underline underline-offset-2">Download all</button>
                       </div>
+                      {currentDocs.length === 0 && (
+                        <div className="flex flex-col items-center py-8 gap-2 rounded-xl" style={{ background: 'var(--surface)' }}>
+                          <Icon name="FileX" size={28} className="text-ink-400"/>
+                          <div className="text-[12.5px] text-ink-400">No documents uploaded for this mutation</div>
+                        </div>
+                      )}
                       <div className="space-y-2">
                         {currentDocs.map((doc, i) => (
                           <div key={i} className="flex items-center gap-3 p-3 rounded-xl"
@@ -299,8 +356,10 @@ function OfficerDocumentReview() {
                                       : { background: '#dde9fb', color: '#1f4d99' }}>
                               {doc.s === 'verified' ? 'Unverify' : 'Verify'}
                             </button>
-                            <button onClick={() => doc.id ? window.downloadDoc(doc.id, doc.n) : toast(`"${doc.n}" has no file attached`, 'error')} className="text-ink-400 hover:text-ink-900 p-1 shrink-0">
-                              <Icon name="Download" size={13}/>
+                            <button onClick={() => setViewingDoc(doc)}
+                                    className="text-[11px] px-2.5 py-1 rounded-full font-semibold shrink-0"
+                                    style={{ background: '#dde9fb', color: '#1f4d99' }}>
+                              <Icon name="Eye" size={11}/> View
                             </button>
                           </div>
                         ))}
