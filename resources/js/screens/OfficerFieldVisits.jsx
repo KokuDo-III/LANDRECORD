@@ -62,7 +62,7 @@ function OfficerFieldVisits() {
 
   const loadRegs = () => {
     setRegsLoading(true);
-    window.apiFetch('/api/officer/property-registrations')
+    window.apiFetch('/api/officer/property-registrations?status=field_visit')
       .then(r => r.json())
       .then(d => { setRegs(Array.isArray(d) ? d : []); setRegsLoading(false); })
       .catch(() => setRegsLoading(false));
@@ -392,7 +392,7 @@ function OfficerFieldVisits() {
             <div className="flex-1 flex flex-col overflow-hidden">
               {!selectedReg ? (
                 <div className="flex-1 flex items-center justify-center flex-col gap-3 text-ink-400">
-                  <Icon name="FilePlus" size={36}/><div className="text-[14px]">Select a registration to review</div>
+                  <Icon name="MapPin" size={36}/><div className="text-[14px]">Select a registration to inspect and approve</div>
                 </div>
               ) : (
                 <>
@@ -400,16 +400,23 @@ function OfficerFieldVisits() {
                   <div className="px-7 pt-6 pb-5 border-b shrink-0" style={{ borderColor: 'var(--line)' }}>
                     <div className="flex items-start justify-between gap-4">
                       <div>
-                        <div className="font-mono text-[13px] text-ink-500 mb-1">{selectedReg.uid}</div>
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="font-mono text-[13px] text-ink-500">{selectedReg.uid}</span>
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full" style={{ background: '#dde9fb', color: '#1f4d99' }}>
+                            Field Visit
+                          </span>
+                        </div>
                         <div className="display text-[26px] text-ink-900 leading-tight">{selectedReg.address}</div>
-                        <div className="text-[12.5px] text-ink-500 mt-1">{selectedReg.owner} · {selectedReg.owner_email}</div>
+                        <div className="text-[12.5px] text-ink-500 mt-1">{selectedReg.owner} · {selectedReg.city} · {selectedReg.area_sqft?.toLocaleString()} sqft</div>
                       </div>
                       <div className="flex gap-2 shrink-0">
                         <button onClick={() => doRegAction('reject')} disabled={regActioning} className="btn btn-danger">
                           <Icon name="X" size={14}/> {regActioning ? '…' : 'Reject'}
                         </button>
-                        <button onClick={() => doRegAction('approve')} disabled={regActioning} className="btn btn-primary">
-                          <Icon name="Check" size={14}/> {regActioning ? '…' : 'Approve'}
+                        <button onClick={() => doRegAction('approve')} disabled={regActioning || !assessedValue}
+                                className="btn btn-primary"
+                                style={!assessedValue ? { opacity: 0.45, cursor: 'not-allowed' } : {}}>
+                          <Icon name="CheckCircle2" size={14}/> {regActioning ? '…' : 'Approve & Activate'}
                         </button>
                       </div>
                     </div>
@@ -421,26 +428,32 @@ function OfficerFieldVisits() {
 
                       {/* Left: property details + documents */}
                       <div className="p-6 space-y-6">
-                        <div>
-                          <div className="text-[11px] uppercase tracking-wider text-ink-500 font-semibold mb-3">Property details</div>
-                          <div className="grid grid-cols-2 gap-4">
-                            {[
-                              { l: 'Owner',           v: selectedReg.owner },
-                              { l: 'Survey No.',      v: selectedReg.survey_number, mono: true },
-                              { l: 'City',            v: selectedReg.city },
-                              { l: 'Area',            v: `${selectedReg.area_sqft} sq.ft`, mono: true },
-                              { l: 'Citizen declared', v: `₹${Number(selectedReg.declared_value).toLocaleString('en-IN')}`, mono: true },
-                              { l: 'Days pending',    v: `${selectedReg.days}d`, mono: true, warn: selectedReg.days > 7 },
-                            ].map((f, i) => (
-                              <div key={i}>
-                                <div className="text-[10.5px] text-ink-500 uppercase tracking-wider">{f.l}</div>
-                                <div className={`text-[13px] mt-1 font-medium ${f.mono ? 'font-mono' : ''} ${f.warn ? 'text-amber-600' : 'text-ink-900'}`}>{f.v}</div>
-                              </div>
-                            ))}
+                        <div className="relative rounded-2xl overflow-hidden" style={{ height: 140 }}>
+                          <Aerial variant={1} parcel={true} className="absolute inset-0"/>
+                          <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, transparent 40%, rgba(14,24,18,0.55) 100%)' }}/>
+                          <div className="absolute bottom-3 left-4 right-4">
+                            <div className="text-[11px] text-white/70 font-mono">{selectedReg.uid}</div>
+                            <div className="text-[13px] text-white font-medium truncate">{selectedReg.address}</div>
                           </div>
                         </div>
 
-                        {/* Uploaded documents */}
+                        <div className="grid grid-cols-2 gap-4">
+                          {[
+                            { l: 'Owner',            v: selectedReg.owner },
+                            { l: 'Survey No.',       v: selectedReg.survey_number, mono: true },
+                            { l: 'City',             v: selectedReg.city },
+                            { l: 'Area',             v: `${selectedReg.area_sqft?.toLocaleString()} sqft`, mono: true },
+                            { l: 'Declared value',   v: `₹${Number(selectedReg.declared_value || 0).toLocaleString('en-IN')}`, mono: true },
+                            { l: 'Days pending',     v: `${selectedReg.days}d`, mono: true, warn: selectedReg.days > 7 },
+                          ].map((f, i) => (
+                            <div key={i}>
+                              <div className="text-[10.5px] text-ink-500 uppercase tracking-wider">{f.l}</div>
+                              <div className={`text-[13px] mt-1 font-medium ${f.mono ? 'font-mono' : ''} ${f.warn ? 'text-amber-600' : 'text-ink-900'}`}>{f.v || '—'}</div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Documents */}
                         <div>
                           <div className="text-[11px] uppercase tracking-wider text-ink-500 font-semibold mb-3">
                             Submitted documents ({selectedReg.documents?.length || 0})
@@ -460,7 +473,7 @@ function OfficerFieldVisits() {
                                     <div className="text-[12.5px] text-ink-900 font-medium truncate">{doc.name}</div>
                                     <div className="text-[10.5px] text-ink-500 font-mono mt-0.5">{doc.type}</div>
                                   </div>
-                                  <button onClick={() => doc.id ? window.downloadDoc(doc.id, doc.name) : null}
+                                  <button onClick={() => doc.id && window.downloadDoc(doc.id, doc.name)}
                                           className="text-ink-400 hover:text-ink-900 p-1 shrink-0">
                                     <Icon name="Download" size={13}/>
                                   </button>
@@ -471,52 +484,60 @@ function OfficerFieldVisits() {
                         </div>
                       </div>
 
-                      {/* Right: assessed value + decision */}
+                      {/* Right: assessed value + approval */}
                       <div className="p-6 space-y-6">
-                        <div className="p-5 rounded-2xl space-y-4" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-                          <div>
-                            <div className="text-[11px] uppercase tracking-wider text-ink-500 font-semibold mb-1">Citizen's declared value</div>
-                            <div className="display text-[28px] leading-none text-ink-700">
-                              ₹{Number(selectedReg.declared_value).toLocaleString('en-IN')}
-                            </div>
-                            <div className="text-[11px] text-ink-400 mt-1">Self-declared by citizen at registration</div>
+                        <div className="p-5 rounded-2xl space-y-4" style={{ background: 'var(--leaf-50)', border: '1px solid #cae6d2' }}>
+                          <div className="flex items-center gap-2">
+                            <Icon name="Calculator" size={14} className="text-leaf-700"/>
+                            <div className="text-[12px] font-semibold text-ink-900">Set official assessed value</div>
                           </div>
-                          <div className="h-px" style={{ background: 'var(--line)' }}/>
+                          <div>
+                            <div className="text-[11px] text-ink-500 mb-1">Citizen declared</div>
+                            <div className="display text-[22px] leading-none text-ink-700 font-mono">
+                              ₹{Number(selectedReg.declared_value || 0).toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                          <div className="h-px" style={{ background: '#cae6d2' }}/>
                           <div>
                             <label className="text-[11px] uppercase tracking-wider text-ink-500 font-semibold block mb-2">
                               Your assessed value (₹) <span style={{ color: 'var(--red)' }}>*</span>
                             </label>
-                            <input type="number" min="1" className="input-field font-mono text-[15px]"
-                                   placeholder="Enter official assessed value"
-                                   value={assessedValue} onChange={e => setAssessedValue(e.target.value)}/>
-                            <div className="text-[11px] text-ink-400 mt-1.5">
-                              This becomes the official property value. Tax = 0.5% of this = ₹{assessedValue ? Number(assessedValue * 0.005).toLocaleString('en-IN', { maximumFractionDigits: 0 }) : '—'} / year
+                            <div className="relative">
+                              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-500 text-[13px] font-medium">₹</span>
+                              <input type="number" min="1" className="input-field pl-7 w-full font-mono text-[14px]"
+                                     placeholder={selectedReg.declared_value || 'Enter amount'}
+                                     value={assessedValue} onChange={e => setAssessedValue(e.target.value)}/>
                             </div>
+                            {assessedValue && (
+                              <div className="text-[11px] text-leaf-700 mt-1.5">
+                                Annual tax: ₹{Math.round(Number(assessedValue) * 0.005).toLocaleString('en-IN')} / year (0.5%)
+                              </div>
+                            )}
                           </div>
                         </div>
 
-                        <div className="p-4 rounded-xl space-y-3" style={{ background: 'var(--amber-soft)', border: '1px solid #f5ddb0' }}>
+                        {/* Inspection checklist */}
+                        <div>
+                          <div className="text-[11px] uppercase tracking-wider text-ink-500 font-semibold mb-3">Field inspection checklist</div>
+                          <div className="space-y-2">
+                            {CHECKLIST.map((item, i) => (
+                              <label key={i} className="flex items-start gap-3 cursor-pointer p-3 rounded-xl hover:bg-[var(--surface-warm)]">
+                                <FieldCheckbox label={item}/>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="p-4 rounded-xl space-y-2" style={{ background: 'var(--amber-soft)', border: '1px solid #f5ddb0' }}>
                           <div className="text-[11px] font-semibold text-ink-900 flex items-center gap-2">
-                            <Icon name="Info" size={13} style={{ color: '#c97a14' }}/> What happens on approval
+                            <Icon name="Info" size={13} style={{ color: '#c97a14' }}/> On approval
                           </div>
-                          <ul className="text-[12px] text-ink-700 space-y-1.5">
-                            <li>• Property status → <strong>Active</strong></li>
-                            <li>• Assessed value is locked as official</li>
-                            <li>• Submitted documents → <strong>Verified</strong></li>
-                            <li>• Tax record generated: <strong>₹{assessedValue ? Number(assessedValue * 0.005).toLocaleString('en-IN', { maximumFractionDigits: 0 }) : '—'}</strong> due for FY {new Date().getFullYear()}-{new Date().getFullYear()+1}</li>
+                          <ul className="text-[12px] text-ink-700 space-y-1">
+                            <li>• Property status → <strong>Active / Clear</strong></li>
+                            <li>• Assessed value locked as official</li>
+                            <li>• Documents marked <strong>Verified</strong></li>
+                            <li>• Tax bill: ₹{assessedValue ? Math.round(Number(assessedValue) * 0.005).toLocaleString('en-IN') : '—'} for FY {new Date().getFullYear()}-{new Date().getFullYear() + 1}</li>
                           </ul>
-                        </div>
-
-                        <div className="flex gap-3">
-                          <button onClick={() => doRegAction('reject')} disabled={regActioning}
-                                  className="btn btn-danger flex-1 justify-center">
-                            <Icon name="X" size={14}/> {regActioning ? '…' : 'Reject registration'}
-                          </button>
-                          <button onClick={() => doRegAction('approve')} disabled={regActioning || !assessedValue}
-                                  className="btn btn-primary flex-1 justify-center"
-                                  style={!assessedValue ? { opacity: 0.45, cursor: 'not-allowed' } : {}}>
-                            <Icon name="CheckCircle2" size={14}/> {regActioning ? '…' : 'Approve & activate'}
-                          </button>
                         </div>
                       </div>
                     </div>
@@ -529,6 +550,20 @@ function OfficerFieldVisits() {
 
       </div>
     </PortalFrame>
+  );
+}
+
+function FieldCheckbox({ label }) {
+  const [checked, setChecked] = React.useState(false);
+  return (
+    <>
+      <div className="mt-0.5 w-4 h-4 rounded flex items-center justify-center shrink-0"
+           style={{ background: checked ? '#22a559' : 'var(--surface)', border: `1.5px solid ${checked ? '#22a559' : 'var(--line-2)'}` }}
+           onClick={() => setChecked(v => !v)}>
+        {checked && <Icon name="Check" size={10} style={{ color: '#fff' }}/>}
+      </div>
+      <span className="text-[12.5px] text-ink-700 leading-snug">{label}</span>
+    </>
   );
 }
 

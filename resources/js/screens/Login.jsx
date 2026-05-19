@@ -35,24 +35,6 @@ function LoginScreen() {
     }
   };
 
-  const quickLogins = [
-    { label: 'Citizen', email: 'citizen@terraledger.gov.in',  color: '#22a559', icon: 'Home'     },
-    { label: 'Officer', email: 'officer@terraledger.gov.in',  color: '#2b6dd0', icon: 'Shield'   },
-    { label: 'Admin',   email: 'registrar@terraledger.gov.in',color: '#c97a14', icon: 'Settings' },
-  ];
-
-  const loginAs = async (quickEmail) => {
-    setBusy(true);
-    setError('');
-    try {
-      const user = await login(quickEmail, 'TerraLedger@2026');
-      navigate(roleRedirect(user.role));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <div className="flex w-screen h-screen overflow-hidden" style={{background:'var(--bg)'}}>
@@ -133,29 +115,7 @@ function LoginScreen() {
                 </button>
               </form>
 
-              <div className="flex items-center gap-3 my-5">
-                <div className="flex-1 h-px" style={{background:'var(--line)'}}/>
-                <span className="text-[10.5px] text-ink-400 font-semibold tracking-wider">QUICK ACCESS</span>
-                <div className="flex-1 h-px" style={{background:'var(--line)'}}/>
-              </div>
 
-              <div className="grid grid-cols-3 gap-2.5">
-                {quickLogins.map(q => (
-                  <button key={q.label} disabled={busy}
-                          onClick={() => loginAs(q.email)}
-                          className="flex flex-col items-center gap-2 py-3.5 px-2 rounded-2xl transition-all hover:scale-[1.02] active:scale-[0.98]"
-                          style={{background:'var(--surface)', border:`1.5px solid ${q.color}30`}}>
-                    <div className="w-10 h-10 rounded-xl flex items-center justify-center"
-                         style={{background:`${q.color}15`, color:q.color}}>
-                      <Icon name={q.icon} size={18}/>
-                    </div>
-                    <div>
-                      <div className="text-[12.5px] font-semibold text-ink-900">{q.label}</div>
-                      <div className="text-[10px] text-ink-400 mt-0.5">Click to enter</div>
-                    </div>
-                  </button>
-                ))}
-              </div>
             </div>
           </div>
 

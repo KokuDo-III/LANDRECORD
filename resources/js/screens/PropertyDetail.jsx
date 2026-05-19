@@ -1,6 +1,95 @@
 import React from 'react';
 import { useParams, useNavigate } from "react-router-dom";
 
+function ListingPanel({ property, toast }) {
+  const [forSale, setForSale] = React.useState(!!property.for_sale);
+  const [note, setNote]       = React.useState(property.sale_note || '');
+  const [saving, setSaving]   = React.useState(false);
+
+  const save = async (newForSale) => {
+    setSaving(true);
+    try {
+      const r = await window.apiFetch(`/api/properties/${property.id}/listing`, {
+        method: 'PATCH',
+        body: JSON.stringify({ for_sale: newForSale, sale_note: note || null }),
+      });
+      const d = await r.json();
+      if (d.success) {
+        setForSale(d.for_sale);
+        toast(d.for_sale ? 'Property listed on marketplace' : 'Removed from marketplace', d.for_sale ? 'success' : 'info');
+      } else {
+        toast(d.message || 'Failed to update listing', 'error');
+      }
+    } catch {
+      toast('Network error', 'error');
+    }
+    setSaving(false);
+  };
+
+  if (property.status !== 'clear') {
+    return (
+      <div className="panel p-6" style={{ background: 'var(--surface-warm)' }}>
+        <div className="flex items-center gap-3 mb-2">
+          <Icon name="Store" size={16} className="text-ink-400"/>
+          <h3 className="display text-[18px] text-ink-900 leading-none">Marketplace</h3>
+        </div>
+        <div className="text-[12.5px] text-ink-500">Property must be verified before it can be listed.</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="panel p-6" style={{ borderColor: forSale ? '#22a559' : 'var(--line)', background: forSale ? 'var(--leaf-soft)' : 'var(--bg-2)' }}>
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-3">
+          <Icon name="Store" size={16} style={{ color: forSale ? '#22a559' : 'var(--ink-3)' }}/>
+          <h3 className="display text-[18px] text-ink-900 leading-none">Marketplace</h3>
+        </div>
+        <button onClick={() => save(!forSale)} disabled={saving}
+                className="relative inline-flex h-6 w-11 items-center rounded-full transition-colors"
+                style={{ background: forSale ? '#22a559' : 'var(--line-2)' }}>
+          <span className="inline-block h-4 w-4 rounded-full bg-white transition-transform shadow"
+                style={{ transform: forSale ? 'translateX(22px)' : 'translateX(2px)' }}/>
+        </button>
+      </div>
+
+      {/* Officer-locked price — read only */}
+      <div className="p-3 rounded-xl mb-3 flex items-center justify-between"
+           style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
+        <div>
+          <div className="text-[10.5px] text-ink-500 uppercase tracking-wider font-semibold">Listing price (officer assessed)</div>
+          <div className="font-mono text-[18px] font-bold text-ink-900 mt-0.5">
+            ₹{Number(property.estimated_value || 0).toLocaleString('en-IN')}
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 text-[11px] text-ink-500 px-2.5 py-1 rounded-full"
+             style={{ background: 'var(--line)', color: 'var(--ink-3)' }}>
+          <Icon name="Lock" size={11}/> Fixed by officer
+        </div>
+      </div>
+
+      {/* Optional sale note */}
+      <div className="mb-3">
+        <label className="text-[10.5px] text-ink-500 uppercase tracking-wider font-semibold block mb-1.5">Sale note (optional)</label>
+        <textarea className="input-field w-full text-[12.5px]" rows={2}
+                  placeholder="e.g. Ready to move, motivated seller…"
+                  value={note} onChange={e => setNote(e.target.value)}/>
+      </div>
+
+      {forSale && (
+        <button onClick={() => save(true)} disabled={saving}
+                className="btn btn-primary w-full justify-center text-[12.5px] mb-3">
+          <Icon name="Save" size={13}/> {saving ? 'Saving…' : 'Save note'}
+        </button>
+      )}
+
+      <div className="text-[11.5px]" style={{ color: forSale ? '#0f3b22' : 'var(--ink-4)' }}>
+        {forSale ? 'Visible to buyers in the marketplace.' : 'Toggle on to list this property for sale.'}
+      </div>
+    </div>
+  );
+}
+
 function PropertyDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -199,6 +288,9 @@ function PropertyDetail() {
               </div>
             )}
           </div>
+
+          {/* Marketplace listing */}
+          <ListingPanel property={p} toast={toast}/>
 
           {/* Ledger anchor */}
           <div className="panel p-5" style={{background:'var(--leaf-soft)', borderColor:'#bee0c8'}}>

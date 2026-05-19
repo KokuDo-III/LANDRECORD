@@ -144,8 +144,9 @@ const NAV = {
         { name:'Disputes',       icon:'Scale',           key:'disputes',  path:'/officer/disputes', count: 7 },
       ]},
       { label: 'Verification', items: [
-        { name:'Document Review', icon:'FileCheck', key:'docs',    path:'/officer/docs' },
-        { name:'Field Visits',    icon:'MapPin',    key:'visits',  path:'/officer/visits' },
+        { name:'New Registrations', icon:'ClipboardList', key:'registrations', path:'/officer/registrations' },
+        { name:'Document Review',   icon:'FileCheck',     key:'docs',          path:'/officer/docs' },
+        { name:'Field Visits',      icon:'MapPin',        key:'visits',        path:'/officer/visits' },
       ]},
       { label: 'Risk', items: [
         { name:'Fraud Monitor', icon:'ShieldAlert', key:'fraud', path:'/officer/fraud', count: 3, badge:'bad' },
@@ -257,6 +258,7 @@ function Sidebar({ portal='citizen', activeKey }) {
       if (it.key === 'mutations') return officerBadges.mutations;
       if (it.key === 'disputes') return officerBadges.disputes;
       if (it.key === 'fraud') return officerBadges.fraud;
+      if (it.key === 'registrations') return officerBadges.registrations || null;
     }
     return it.count ?? null;
   };
@@ -656,15 +658,29 @@ function useToast() {
   return { toast, Toasts };
 }
 
-// CSV download helper
+// CSV download helper — Excel-compatible with BOM + human-readable headers
 function downloadCSV(filename, rows) {
-  if (!rows.length) return;
+  if (!rows || !rows.length) return;
   const keys = Object.keys(rows[0]);
-  const csv  = [keys.join(','), ...rows.map(r => keys.map(k => `"${String(r[k]??'').replace(/"/g,'""')}"`).join(','))].join('\n');
+  // Convert snake_case / camelCase keys → Title Case headers
+  const toHeader = k => k.replace(/_/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2')
+    .split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  const headers = keys.map(toHeader);
+  const escape  = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines   = [
+    'sep=,',                              // forces Excel to use comma regardless of locale
+    headers.map(escape).join(','),
+    ...rows.map(r => keys.map(k => escape(r[k])).join(',')),
+  ];
+  // UTF-8 BOM (\uFEFF) makes Excel auto-detect encoding correctly
+  const csv = '\uFEFF' + lines.join('\r\n');
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv' }));
-  a.download = filename;
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  a.download = filename.endsWith('.csv') ? filename : filename + '.csv';
+  document.body.appendChild(a);
   a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(a.href);
 }
 
 Object.assign(window, { Sidebar, TopBar, StatusBadge, Tag, Screen, PortalFrame, PageHeader, BarChart, Donut, Sparkline, Aerial, NAV, useToast, downloadCSV });

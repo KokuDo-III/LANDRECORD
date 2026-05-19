@@ -46,24 +46,7 @@
       </button>
     </form>
 
-    {{-- Quick access --}}
-    <div style="margin-top:24px;">
-      <div style="text-align:center;font-size:11px;font-weight:700;color:var(--mute);letter-spacing:2px;margin-bottom:12px;">QUICK ACCESS (DEMO)</div>
-      <div class="grid grid-cols-3 gap-2.5">
-        @foreach([['Citizen','citizen@test.com','#22a559'],['Officer','officer@test.com','#2b6dd0'],['Admin','admin@test.com','#c97a14']] as [$label,$email,$color])
-          <form method="POST" action="/login">
-            @csrf
-            <input type="hidden" name="email" value="{{ $email }}">
-            <input type="hidden" name="password" value="password">
-            <button type="submit"
-                    style="width:100%;padding:12px 8px;border-radius:16px;border:1.5px solid {{ $color }}30;background:var(--bg);cursor:pointer;">
-              <div style="font-size:12.5px;font-weight:600;color:var(--ink);">{{ $label }}</div>
-              <div style="font-size:10px;color:var(--mute);margin-top:3px;">Click to enter</div>
-            </button>
-          </form>
-        @endforeach
-      </div>
-    </div>
+
 
     <p style="text-align:center;font-size:13px;color:var(--mute);margin-top:20px;">
       No account? <a href="/register" style="color:var(--ink);font-weight:600;text-decoration:none;">Register here</a>

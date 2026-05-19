@@ -136,7 +136,7 @@ class ApiController extends Controller
     {
         $listings = Property::with('user')
             ->where('for_sale', true)
-            ->where('status', 'Active')
+            ->whereIn('status', ['clear', 'Active'])
             ->latest()
             ->get()
             ->map(function ($p) {
@@ -162,17 +162,43 @@ class ApiController extends Controller
     {
         $user     = $request->user();
         $property = Property::where('id', $id)->where('user_id', $user->id)->firstOrFail();
-        $data     = $request->validate([
-            'for_sale'     => 'required|boolean',
-            'asking_price' => 'nullable|numeric|min:0',
-            'sale_note'    => 'nullable|string|max:500',
+
+        $data = $request->validate([
+            'for_sale' => 'required|boolean',
+            'sale_note' => 'nullable|string|max:500',
         ]);
+
+        if ($data['for_sale']) {
+            if ($property->status !== 'clear') {
+                return response()->json(['message' => 'Only verified properties can be listed for sale.'], 422);
+            }
+
+            if (empty($property->estimated_value) || $property->estimated_value <= 0) {
+                return response()->json(['message' => 'Property has no officer-assessed value. Cannot list for sale.'], 422);
+            }
+
+            $hasDispute = Dispute::where('property_id', $property->id)
+                ->whereIn('status', ['Open', 'In Progress'])
+                ->exists();
+            if ($hasDispute) {
+                return response()->json(['message' => 'Cannot list a property with an active dispute.'], 422);
+            }
+
+            $hasMutation = Mutation::where('property_id', $property->id)
+                ->whereNotIn('stage', ['Approved', 'Rejected'])
+                ->exists();
+            if ($hasMutation) {
+                return response()->json(['message' => 'Cannot list a property with a pending ownership mutation.'], 422);
+            }
+        }
+
         $property->update([
             'for_sale'     => $data['for_sale'],
-            'asking_price' => $data['for_sale'] ? ($data['asking_price'] ?? $property->estimated_value) : null,
-            'sale_note'    => $data['sale_note'] ?? null,
+            'asking_price' => $data['for_sale'] ? $property->estimated_value : null,
+            'sale_note'    => $data['for_sale'] ? ($data['sale_note'] ?? null) : null,
         ]);
-        return response()->json(['success' => true, 'for_sale' => $property->for_sale]);
+
+        return response()->json(['success' => true, 'for_sale' => $property->for_sale, 'asking_price' => $property->asking_price]);
     }
 
     public function citizenTaxes(Request $request)
@@ -393,9 +419,10 @@ class ApiController extends Controller
 
     public function officerBadges(Request $request)
     {
-        $mutationsCount = Mutation::whereNotIn('stage', ['Approved', 'Rejected'])->count();
-        $disputesCount = Dispute::whereIn('status', ['Open', 'In Progress'])->count();
-        
+        $mutationsCount      = Mutation::whereNotIn('stage', ['Approved', 'Rejected'])->count();
+        $disputesCount       = Dispute::whereIn('status', ['Open', 'In Progress'])->count();
+        $registrationsCount  = Property::where('status', 'pending_verification')->count();
+
         $fraudCount = 0;
         $fraudResponse = $this->officerFraud($request);
         if ($fraudResponse->getStatusCode() === 200) {
@@ -406,9 +433,10 @@ class ApiController extends Controller
         }
 
         return response()->json([
-            'mutations' => $mutationsCount,
-            'disputes' => $disputesCount,
-            'fraud' => $fraudCount,
+            'mutations'     => $mutationsCount,
+            'disputes'      => $disputesCount,
+            'fraud'         => $fraudCount,
+            'registrations' => $registrationsCount,
         ]);
     }
 
@@ -1239,10 +1267,11 @@ class ApiController extends Controller
         return response()->json(['success' => true, 'document_id' => $document->id]);
     }
 
-    public function officerPendingRegistrations()
+    public function officerPendingRegistrations(Request $request)
     {
+        $status = $request->get('status', 'pending_verification');
         $properties = Property::with(['user', 'documents'])
-            ->where('status', 'pending_verification')
+            ->where('status', $status)
             ->latest()
             ->get()
             ->map(fn($p) => [
@@ -1276,6 +1305,12 @@ class ApiController extends Controller
             $property->status = 'rejected';
             $property->save();
             return response()->json(['success' => true, 'status' => 'rejected']);
+        }
+
+        if ($action === 'schedule_field_visit') {
+            $property->status = 'field_visit';
+            $property->save();
+            return response()->json(['success' => true, 'status' => 'field_visit']);
         }
 
         if ($action === 'approve') {
@@ -1324,7 +1359,7 @@ class ApiController extends Controller
             'property_id'  => $property->id,
             'from_user_id' => $property->user_id,
             'to_user_id'   => $user->id,
-            'stage'        => 'Pending Review',
+            'stage'        => 'Document Verification',
             'priority'     => 'medium',
             'filed_at'     => now(),
         ]);

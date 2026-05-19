@@ -143,18 +143,43 @@ function OfficerDocumentReview() {
       });
       const d = await r.json();
       if (d.success) {
-        const next = rows.filter(row => row.mutId !== selected.mutId);
-        setRows(next);
-        setSelected(next[0] || null);
-        toast(action === 'reject' ? `${selected.id} rejected` : `${selected.id} → ${d.stage}`, action === 'reject' ? 'error' : 'success');
-      } else { toast('Action failed — please retry', 'error'); }
-    } catch { toast('Action failed — please retry', 'error'); }
+        const stageLabel = {
+          'Field Inspection': 'Field Inspection',
+          'Legal Review': 'Legal Review',
+          'Senior Review': 'Senior Review',
+          'Approved': 'Approved ✓',
+          'Rejected': 'Rejected',
+        }[d.stage] || d.stage;
+        if (action === 'reject') {
+          toast(`${selected.id} has been rejected`, 'error');
+        } else {
+          toast(`${selected.id} advanced → ${stageLabel}`, 'success');
+        }
+        // Remove from doc-review list after short delay so user sees the toast
+        setTimeout(() => {
+          setRows(prev => {
+            const next = prev.filter(row => row.mutId !== selected.mutId);
+            setSelected(next[0] || null);
+            return next;
+          });
+        }, 1200);
+      } else {
+        toast(d.message || 'Action failed — please retry', 'error');
+      }
+    } catch (e) {
+      toast('Network error — please retry', 'error');
+    }
     setActioning(false);
   };
 
   const filtered = rows.filter(r => {
     const q = search.toLowerCase();
-    return !q || r.id?.toLowerCase().includes(q) || r.uid?.toLowerCase().includes(q) || r.owner?.toLowerCase().includes(q);
+    return !q
+      || r.id?.toLowerCase().includes(q)
+      || r.uid?.toLowerCase().includes(q)
+      || r.owner?.toLowerCase().includes(q)
+      || r.to?.toLowerCase().includes(q)
+      || r.address?.toLowerCase().includes(q);
   });
 
   const currentDocs     = selected ? getDocs(selected) : [];

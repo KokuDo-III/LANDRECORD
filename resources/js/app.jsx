@@ -24,6 +24,7 @@ import './screens/OfficerDisputes.jsx';
 import './screens/OfficerFraudMonitor.jsx';
 import './screens/OfficerDocumentReview.jsx';
 import './screens/OfficerFieldVisits.jsx';
+import './screens/OfficerPropertyRegistrations.jsx';
 import './screens/AdminAnalytics.jsx';
 import './screens/AdminAuction.jsx';
 import './screens/AdminDashboard.jsx';
@@ -198,7 +199,7 @@ function App() {
     LoginScreen, CitizenDashboard, PropertyList, PropertyDetail, MutationForm,
     CitizenDocuments, CitizenReceipts, CitizenDisputes, CitizenPayTaxes, CitizenMarketplace, CitizenMutationTracker,
     OfficerDashboard, OfficerMutationQueue, OfficerDisputes,
-    OfficerFraudMonitor, OfficerDocumentReview, OfficerFieldVisits,
+    OfficerFraudMonitor, OfficerDocumentReview, OfficerFieldVisits, OfficerPropertyRegistrations,
     AdminAnalytics, AdminAuction, AdminDashboard, AdminProperties, AdminZones,
     AdminUsers, AdminTaxEngine, AdminAuditLog, AdminSettings,
   } = window;
@@ -227,6 +228,7 @@ function App() {
           <Route path="/officer/mutations"      element={<PR portal="officer" dashboardPath="/officer/dashboard"><ErrorBoundary><OfficerMutationQueue /></ErrorBoundary></PR>} />
           <Route path="/officer/disputes"       element={<PR portal="officer" dashboardPath="/officer/dashboard"><ErrorBoundary><OfficerDisputes /></ErrorBoundary></PR>} />
           <Route path="/officer/fraud"          element={<PR portal="officer" dashboardPath="/officer/dashboard" flagKey="fraud_detection" flagLabel="Fraud detection"><ErrorBoundary><OfficerFraudMonitor /></ErrorBoundary></PR>} />
+          <Route path="/officer/registrations"  element={<PR portal="officer" dashboardPath="/officer/dashboard"><ErrorBoundary><OfficerPropertyRegistrations /></ErrorBoundary></PR>} />
           <Route path="/officer/docs"           element={<PR portal="officer" dashboardPath="/officer/dashboard"><ErrorBoundary><OfficerDocumentReview /></ErrorBoundary></PR>} />
           <Route path="/officer/visits"         element={<PR portal="officer" dashboardPath="/officer/dashboard"><ErrorBoundary><OfficerFieldVisits /></ErrorBoundary></PR>} />
 
