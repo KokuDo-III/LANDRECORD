@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 
 function LoginScreen() {
   const [showPw, setShowPw]       = React.useState(false);
-  const [email, setEmail]         = React.useState('citizen@test.com');
+  const [email, setEmail]         = React.useState('user Email');
   const [pw, setPw]               = React.useState('password');
   const [error, setError]         = React.useState('');
   const [busy, setBusy]           = React.useState(false);
