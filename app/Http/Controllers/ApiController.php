@@ -1164,7 +1164,7 @@ class ApiController extends Controller
 
     public function adminDashboard()
     {
-        return \Cache::remember('admin_dashboard', 60, function () {
+        $data = \Cache::remember('admin_dashboard', 60, function () {
             $cutoff = now()->subMonth()->toDateTimeString();
 
             // Single query — all counts + revenue in one round trip
@@ -1231,7 +1231,7 @@ class ApiController extends Controller
             $flatFactors = [1.3,  1.2,  1.15, 1.1,  1.05, 1.02, 1.0];
             $revFactors  = [0.50, 0.62, 0.71, 0.80, 0.88, 0.94, 1.0];
 
-            return response()->json([
+            return [
                 'kpis' => [
                     ['label' => 'Total Properties',  'value' => number_format($totalProps),  'icon' => 'Database',      'color' => '#2b6dd0', 'trend' => $fmt($propGrowth, '% MoM'), 'trendUp' => $propGrowth >= 0, 'spark' => $sp($totalProps,          $growFactors)],
                     ['label' => 'Registered Users',  'value' => number_format($totalUsers),  'icon' => 'Users',         'color' => '#22a559', 'trend' => $fmt($userGrowth, '% MoM'), 'trendUp' => $userGrowth >= 0, 'spark' => $sp($totalUsers,          $growFactors)],
@@ -1240,8 +1240,9 @@ class ApiController extends Controller
                 ],
                 'recentMutations' => $recentMutations,
                 'recentUsers'     => $recentUsers,
-            ]);
+            ];
         });
+        return response()->json($data);
     }
 
     public function adminProperties(Request $request)
