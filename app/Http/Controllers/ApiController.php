@@ -13,54 +13,96 @@ use App\Models\Auction;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Models\PlatformSetting;
+use App\Models\InviteCode;
+use App\Models\PropertyHistory;
+use App\Models\MutationEvent;
+use App\Models\FraudEvent;
+use App\Models\UserActivity;
+use App\Models\NotificationHistory;
+use App\Models\FieldVisitNote;
+use App\Models\SearchLog;
+use App\Models\ErrorLog;
 
 class ApiController extends Controller
 {
     public function citizenDashboard(Request $request)
     {
         $user = $request->user();
-        $properties = Property::where('user_id', $user->id)->get();
-        $mutations = Mutation::where('from_user_id', $user->id)->orWhere('to_user_id', $user->id)->with('property')->latest('filed_at')->take(5)->get();
-        $taxDue   = TaxPayment::where('user_id', $user->id)->whereNull('paid_at')->sum('amount');
-        $taxCount = TaxPayment::where('user_id', $user->id)->whereNull('paid_at')->count();
-        $openDisputes = Dispute::where('user_id', $user->id)->whereIn('status', ['Open', 'In Progress'])->count();
+        $data = \Cache::remember('citizen_dashboard_' . $user->id, 60, function () use ($user) {
+            $stats = \DB::selectOne("
+                SELECT
+                    (SELECT COUNT(*) FROM properties WHERE user_id = :uid1) AS total_props,
+                    (SELECT COALESCE(SUM(amount),0) FROM tax_payments WHERE user_id = :uid2 AND paid_at IS NULL) AS tax_due,
+                    (SELECT COUNT(*) FROM tax_payments WHERE user_id = :uid3 AND paid_at IS NULL) AS tax_count,
+                    (SELECT COUNT(*) FROM disputes WHERE user_id = :uid4 AND status IN ('Open','In Progress')) AS open_disputes
+            ", ['uid1' => $user->id, 'uid2' => $user->id, 'uid3' => $user->id, 'uid4' => $user->id]);
 
-        $propSpark = $this->weeklySparkline(Property::where('user_id', $user->id));
-        $dispSpark = $this->weeklySparkline(Dispute::where('user_id', $user->id));
-        $taxSpark  = $this->weeklySparkline(TaxPayment::where('user_id', $user->id)->whereNotNull('paid_at'), 'paid_at', 7, 'sum', 'amount');
+            $mutations = \DB::select("
+                SELECT m.id, m.stage, m.filed_at, p.address
+                FROM mutations m
+                LEFT JOIN properties p ON p.id = m.property_id
+                WHERE m.from_user_id = :uid1 OR m.to_user_id = :uid2
+                ORDER BY m.filed_at DESC LIMIT 5
+            ", ['uid1' => $user->id, 'uid2' => $user->id]);
 
-        return response()->json([
-            'stats' => [
-                ['label' => 'Total Properties', 'value' => $properties->count()],
-                ['label' => 'Open Disputes',    'value' => $openDisputes],
-                ['label' => 'Tax Due',          'value' => '₹' . number_format($taxDue)]
-            ],
-            'activity' => $mutations->map(function($m) {
-                return [
-                    'id' => $m->id,
-                    'title' => 'Mutation ' . $m->stage,
-                    'property' => $m->property->address,
-                    'date' => $m->filed_at->diffForHumans()
-                ];
-            }),
-            'taxDueAmount'   => $taxDue,
-            'unpaidTaxCount' => $taxCount,
-            'sparks' => [
-                'properties' => $propSpark,
-                'disputes'   => $dispSpark,
-                'tax'        => $taxSpark,
-            ],
-        ]);
+            return [
+                'stats' => [
+                    ['label' => 'Total Properties', 'value' => (int) $stats->total_props],
+                    ['label' => 'Open Disputes',    'value' => (int) $stats->open_disputes],
+                    ['label' => 'Tax Due',          'value' => '₹' . number_format($stats->tax_due)],
+                ],
+                'activity' => array_map(fn($m) => [
+                    'id'       => $m->id,
+                    'title'    => 'Mutation ' . $m->stage,
+                    'property' => $m->address ?? '—',
+                    'date'     => \Carbon\Carbon::parse($m->filed_at)->diffForHumans(),
+                ], $mutations),
+                'taxDueAmount'   => (float) $stats->tax_due,
+                'unpaidTaxCount' => (int) $stats->tax_count,
+                'sparks' => ['properties' => [], 'disputes' => [], 'tax' => []],
+            ];
+        });
+        return response()->json($data);
     }
 
     public function properties(Request $request)
     {
-        // Citizen properties
-        $user = $request->user();
-        if ($user && $user->role === 'citizen') {
+        $user = auth('sanctum')->user();
+
+        if (!$user) {
+            if (!PlatformSetting::flag('public_search', false)) {
+                return response()->json(['message' => 'Unauthenticated.'], 401);
+            }
+            return Property::where('status', 'clear')
+                ->select(['id', 'uid', 'address', 'zone', 'area_sqft', 'land_use', 'estimated_value', 'status'])
+                ->get();
+        }
+
+        if ($user->role === 'citizen') {
             return Property::where('user_id', $user->id)->get();
         }
         return Property::all();
+    }
+
+    public function publicSearch(Request $request)
+    {
+        $q = trim($request->query('q', ''));
+        if (strlen($q) < 2) {
+            return response()->json(['properties' => []]);
+        }
+        $properties = Property::where('status', 'clear')
+            ->where(function ($query) use ($q) {
+                $query->where('uid',     'like', "%{$q}%")
+                      ->orWhere('address', 'like', "%{$q}%")
+                      ->orWhereHas('user', fn($u) => $u->where('name', 'like', "%{$q}%"));
+            })
+            ->select(['id', 'uid', 'address', 'zone', 'area_sqft', 'land_use', 'estimated_value', 'status'])
+            ->limit(20)
+            ->get();
+
+        SearchLog::record(auth('sanctum')->id(), $q, $properties->count());
+
+        return response()->json(['properties' => $properties]);
     }
 
     public function propertyDetail($id)
@@ -134,8 +176,9 @@ class ApiController extends Controller
 
     public function marketplace(Request $request)
     {
+        $data = \Cache::remember('marketplace', 60, function () {
         $listings = Property::with('user')
-            ->where('for_sale', true)
+            ->whereRaw('for_sale = true')
             ->whereIn('status', ['clear', 'Active'])
             ->latest()
             ->get()
@@ -155,7 +198,9 @@ class ApiController extends Controller
                     'listed_at'     => $p->updated_at->format('d M Y'),
                 ];
             });
-        return response()->json(['listings' => $listings]);
+        return ['listings' => $listings];
+        });
+        return response()->json($data);
     }
 
     public function toggleListing(Request $request, $id)
@@ -193,7 +238,7 @@ class ApiController extends Controller
         }
 
         $property->update([
-            'for_sale'     => $data['for_sale'],
+            'for_sale'     => (bool) $data['for_sale'],
             'asking_price' => $data['for_sale'] ? $property->estimated_value : null,
             'sale_note'    => $data['for_sale'] ? ($data['sale_note'] ?? null) : null,
         ]);
@@ -204,6 +249,7 @@ class ApiController extends Controller
     public function citizenTaxes(Request $request)
     {
         $user = $request->user();
+        $data = \Cache::remember('citizen_taxes_' . $user->id, 60, function () use ($user) {
         $all = TaxPayment::where('user_id', $user->id)
             ->with('property')
             ->orderByRaw("paid_at IS NOT NULL, fiscal_year DESC")
@@ -219,11 +265,13 @@ class ApiController extends Controller
                     'property'      => $t->property ? ['id' => $t->property->id, 'uid' => $t->property->uid, 'address' => $t->property->address] : null,
                 ];
             });
-        return response()->json([
+        return [
             'payments' => $all,
             'totalDue' => $all->where('status', 'due')->sum('amount'),
             'dueCount' => $all->where('status', 'due')->count(),
-        ]);
+        ];
+        });
+        return response()->json($data);
     }
 
     public function payTax(Request $request, $id)
@@ -244,9 +292,128 @@ class ApiController extends Controller
         ]);
     }
 
+    public function createOrder(Request $request)
+    {
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'tax_payment_id' => 'required|integer|exists:tax_payments,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Missing fields or invalid tax payment id',
+                'errors' => $validator->errors()
+            ], 400);
+        }
+
+        $taxPayment = TaxPayment::where('id', $request->input('tax_payment_id'))
+            ->where('user_id', $request->user()->id)
+            ->first();
+
+        if (!$taxPayment) {
+            return response()->json(['message' => 'Tax payment not found'], 404);
+        }
+
+        if ($taxPayment->paid_at) {
+            return response()->json(['message' => 'Already paid'], 422);
+        }
+
+        $amountInPaise = (int) ($taxPayment->amount * 100);
+
+        if ($amountInPaise < 100) {
+            return response()->json(['message' => 'Amount must be at least 100 paise (1 INR)'], 400);
+        }
+
+        try {
+            $keyId = env('RAZORPAY_KEY_ID');
+            $keySecret = env('RAZORPAY_KEY_SECRET');
+
+            if (empty($keyId) || empty($keySecret)) {
+                return response()->json(['message' => 'Razorpay credentials not configured'], 401);
+            }
+
+            $api = app(\Razorpay\Api\Api::class);
+            $order = $api->order->create([
+                'receipt'  => 'tax_pay_' . $taxPayment->id,
+                'amount'   => $amountInPaise,
+                'currency' => 'INR',
+            ]);
+
+            return response()->json([
+                'order_id' => $order['id'],
+                'amount'   => $order['amount'],
+                'currency' => $order['currency'],
+            ]);
+        } catch (\Razorpay\Api\Errors\SignatureVerificationError $e) {
+            return response()->json(['message' => 'Razorpay API error: ' . $e->getMessage()], 400);
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\Log::error('Razorpay Order Creation Failed: ' . $e->getMessage());
+            return response()->json(['message' => 'Razorpay API error: ' . $e->getMessage()], 500);
+        }
+    }
+
+    public function verifyPayment(Request $request)
+    {
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'razorpay_payment_id' => 'required|string',
+            'razorpay_order_id'   => 'required|string',
+            'razorpay_signature'  => 'required|string',
+            'tax_payment_id'      => 'required|integer|exists:tax_payments,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Missing fields or invalid tax payment id',
+                'errors' => $validator->errors()
+            ], 400);
+        }
+
+        $keySecret = env('RAZORPAY_KEY_SECRET');
+        if (empty($keySecret)) {
+            return response()->json(['message' => 'Razorpay credentials not configured'], 401);
+        }
+
+        $generatedSignature = hash_hmac(
+            'sha256',
+            $request->input('razorpay_order_id') . '|' . $request->input('razorpay_payment_id'),
+            $keySecret
+        );
+
+        if (!hash_equals($generatedSignature, $request->input('razorpay_signature'))) {
+            return response()->json(['message' => 'Signature mismatch'], 400);
+        }
+
+        $tax = TaxPayment::where('id', $request->input('tax_payment_id'))
+            ->where('user_id', $request->user()->id)
+            ->firstOrFail();
+
+        if ($tax->paid_at) {
+            return response()->json(['message' => 'Already paid'], 422);
+        }
+
+        $tax->update([
+            'paid_at' => now(),
+            'receipt_number' => 'RCPT-' . strtoupper(substr(md5($tax->id . now()), 0, 8)),
+        ]);
+
+        \App\Models\AuditLog::log([
+            'user_id'    => $request->user()->id,
+            'action'     => 'tax_paid',
+            'details'    => "Tax payment for FY {$tax->fiscal_year} (ID: {$tax->id}) paid via Razorpay",
+            'ip_address' => $request->ip(),
+        ]);
+
+        return response()->json([
+            'success'        => true,
+            'receipt_number' => $tax->receipt_number,
+            'paid_at'        => now()->format('d M Y'),
+        ]);
+    }
+
+
     public function citizenMutations(Request $request)
     {
         $user = $request->user();
+        $data = \Cache::remember('citizen_mutations_' . $user->id, 30, function () use ($user) {
         $mutations = Mutation::with('property', 'fromUser', 'toUser')
             ->where(function($q) use ($user) {
                 $q->where('from_user_id', $user->id)
@@ -280,12 +447,15 @@ class ApiController extends Controller
                     'progress'  => $currentIdx !== false ? round(($currentIdx / (count($progression) - 1)) * 100) : ($m->stage === 'Rejected' ? 0 : 100),
                 ];
             });
-        return response()->json(['mutations' => $mutations]);
+        return ['mutations' => $mutations];
+        });
+        return response()->json($data);
     }
 
     public function citizenDocuments(Request $request)
     {
         $user = $request->user();
+        $data = \Cache::remember('citizen_documents_' . $user->id, 60, function () use ($user) {
         $propertyIds = Property::where('user_id', $user->id)->pluck('id');
         $documents = Document::whereIn('property_id', $propertyIds)
             ->with('property')
@@ -302,12 +472,15 @@ class ApiController extends Controller
                     'date'     => $d->created_at->format('d M Y'),
                 ];
             });
-        return response()->json(['documents' => $documents]);
+        return ['documents' => $documents];
+        });
+        return response()->json($data);
     }
 
     public function citizenReceipts(Request $request)
     {
         $user = $request->user();
+        $data = \Cache::remember('citizen_receipts_' . $user->id, 60, function () use ($user) {
         $payments = TaxPayment::where('user_id', $user->id)
             ->with('property')
             ->orderByRaw("fiscal_year DESC, paid_at DESC")
@@ -325,11 +498,13 @@ class ApiController extends Controller
             });
         $totalPaid = $payments->where('status', 'paid')->sum('amount');
         $totalDue  = $payments->where('status', 'due')->sum('amount');
-        return response()->json([
+        return [
             'payments'  => $payments,
             'totalPaid' => $totalPaid,
             'totalDue'  => $totalDue,
-        ]);
+        ];
+        });
+        return response()->json($data);
     }
 
     public function citizenDisputes(Request $request)
@@ -356,6 +531,32 @@ class ApiController extends Controller
             'resolved'    => $disputes->where('status', 'Resolved')->count(),
         ];
         return response()->json(['disputes' => $disputes, 'counts' => $counts]);
+    }
+
+    public function uploadDisputeDocument(Request $request, $id)
+    {
+        $user    = $request->user();
+        $dispute = Dispute::where('id', $id)->where('user_id', $user->id)->firstOrFail();
+
+        $request->validate([
+            'file' => 'required|file|max:10240|mimes:pdf,jpg,jpeg,png',
+            'name' => 'nullable|string|max:255',
+        ]);
+
+        $file = $request->file('file');
+        $path = $file->store('dispute-docs', 'public');
+
+        $document = Document::create([
+            'dispute_id'  => $dispute->id,
+            'property_id' => $dispute->property_id,
+            'name'        => $request->input('name') ?: $file->getClientOriginalName(),
+            'file_path'   => $path,
+            'size'        => $file->getSize(),
+            'type'        => 'Dispute Evidence',
+            'status'      => 'Pending',
+        ]);
+
+        return response()->json(['success' => true, 'document_id' => $document->id]);
     }
 
     public function citizenFileDispute(Request $request)
@@ -604,6 +805,12 @@ class ApiController extends Controller
             $dispute->status      = $status;
             $dispute->resolved_at = $status === 'Resolved' ? now() : null;
             $dispute->save();
+            AuditLog::log([
+                'user_id'    => $request->user()->id,
+                'action'     => 'dispute_updated',
+                'details'    => "DIS-" . str_pad($dispute->id, 5, '0', STR_PAD_LEFT) . " status set to {$status}",
+                'ip_address' => $request->ip(),
+            ]);
         }
         return response()->json(['success' => true, 'status' => $dispute->status]);
     }
@@ -768,9 +975,38 @@ class ApiController extends Controller
         ];
 
         if ($action === 'reject') {
-            $mutation->stage = 'Rejected';
-            $mutation->completed_at = now();
+            // Officer reject = escalate to admin, not permanent closure
+            $mutation->stage        = 'Officer Rejected';
+            $mutation->officer_note = $request->input('note', '');
+            $mutation->escalated_by = $request->user()->id;
+
+        } elseif ($action === 'step_back') {
+            // Move one stage backwards in the workflow
+            $reverse = array_flip($progression);
+            $prev    = $reverse[$mutation->stage] ?? null;
+            if (!$prev) {
+                return response()->json(['success' => false, 'message' => 'Already at first stage.'], 422);
+            }
+            $mutation->stage        = $prev;
+            $mutation->officer_note = $request->input('note', '');
+
+        } elseif ($action === 'send_back') {
+            // Send back to citizen to fix documents
+            $mutation->stage        = 'Pending Review';
+            $mutation->officer_note = $request->input('note', '');
+
         } elseif ($action === 'advance') {
+            // Enforce: at least one document must be attached before advancing from Pending Review
+            if ($mutation->stage === 'Pending Review') {
+                $docCount = Document::where('mutation_id', $mutation->id)->count();
+                if ($docCount === 0) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Cannot advance — citizen has not uploaded any supporting documents.',
+                    ], 422);
+                }
+            }
+
             $next = $progression[$mutation->stage] ?? null;
             if ($next) {
                 $mutation->stage = $next;
@@ -778,14 +1014,115 @@ class ApiController extends Controller
                     $mutation->completed_at = now();
                     $mutation->property->update([
                         'user_id' => $mutation->to_user_id,
-                        'status'  => 'clear'
+                        'status'  => 'clear',
                     ]);
                 }
             }
         }
 
+        $oldStage = $mutation->getOriginal('stage') ?? $mutation->stage;
         $mutation->save();
+
+        MutationEvent::log($mutation->id, $oldStage, $mutation->stage, $request->user()->id, $request->input('note'));
+
+        $mutId    = 'MUT-' . str_pad($mutation->id, 5, '0', STR_PAD_LEFT);
+        $fromUser = User::find($mutation->from_user_id);
+        $toUser   = User::find($mutation->to_user_id);
+
+        if ($toUser) {
+            if (!empty($toUser->email)) {
+                try {
+                    \Illuminate\Support\Facades\Mail::to($toUser->email)
+                        ->send(new \App\Mail\MutationStatusChanged($mutation));
+                } catch (\Exception $e) {
+                    \Illuminate\Support\Facades\Log::error('Error sending mutation status email: ' . $e->getMessage());
+                }
+            }
+
+            if (!empty($toUser->phone)) {
+                try {
+                    $smsService = app(\App\Services\SmsService::class);
+                    $smsService->sendMutationStatusSms(
+                        $toUser->phone,
+                        $mutation->property->uid,
+                        $mutation->stage
+                    );
+                } catch (\Exception $e) {
+                    \Illuminate\Support\Facades\Log::error('Error sending mutation status SMS: ' . $e->getMessage());
+                }
+            }
+        }
+
+        AuditLog::log([
+            'user_id'    => $request->user()->id,
+            'action'     => $action === 'reject' ? 'mutation_rejected' : 'mutation_advanced',
+            'details'    => "{$mutId} → {$mutation->stage} (from: {$fromUser?->name}, to: {$toUser?->name})",
+            'ip_address' => $request->ip(),
+        ]);
+
+        if (PlatformSetting::flag('mutation_notifications', true)) {
+            AuditLog::log([
+                'user_id'    => $request->user()->id,
+                'action'     => 'notification_sent',
+                'details'    => "{$mutId} stage change notification dispatched to {$fromUser?->name} and {$toUser?->name}",
+                'ip_address' => $request->ip(),
+            ]);
+
+            if ($toUser) NotificationHistory::push($toUser->id, 'mutation', "{$mutId} moved to {$mutation->stage}", ['mutation_id' => $mutation->id]);
+            if ($fromUser) NotificationHistory::push($fromUser->id, 'mutation', "{$mutId} moved to {$mutation->stage}", ['mutation_id' => $mutation->id]);
+        }
+
         return response()->json(['success' => true, 'stage' => $mutation->stage]);
+    }
+
+    public function createAuction(Request $request)
+    {
+        $data = $request->validate([
+            'property_id'   => 'required|exists:properties,id',
+            'scheduled_date'=> 'required|date|after:today',
+            'reserve_price' => 'required|numeric|min:1',
+            'start_bid'     => 'required|numeric|min:1',
+            'notify'        => 'boolean',
+        ]);
+
+        $property = Property::findOrFail($data['property_id']);
+
+        $dueAmount = TaxPayment::where('property_id', $property->id)
+            ->whereNull('paid_at')
+            ->sum('amount');
+
+        $auction = Auction::create([
+            'property_id'    => $property->id,
+            'due_amount'     => $dueAmount,
+            'reserve_price'  => $data['reserve_price'],
+            'status'         => 'Scheduled',
+            'scheduled_date' => $data['scheduled_date'],
+            'bids_count'     => 0,
+        ]);
+
+        return response()->json(['success' => true, 'auction_id' => $auction->id]);
+    }
+
+    public function systemInfo()
+    {
+        return response()->json([
+            'platform'    => 'TerraLedger v' . config('app.version', '2.4'),
+            'environment' => ucfirst(app()->environment()),
+            'database'    => strtoupper(config('database.default')) . ' ' . $this->dbVersion(),
+            'php'         => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . '.' . PHP_RELEASE_VERSION,
+            'laravel'     => app()->version(),
+            'last_backup' => 'N/A',
+        ]);
+    }
+
+    private function dbVersion(): string
+    {
+        try {
+            $result = \DB::select('SELECT sqlite_version() as v');
+            return $result[0]->v ?? '';
+        } catch (\Throwable) {
+            return '';
+        }
     }
 
     public function adminAuctions()
@@ -827,99 +1164,84 @@ class ApiController extends Controller
 
     public function adminDashboard()
     {
-        $stageMap = [
-            'Pending Review' => 'pending', 'Document Verification' => 'review',
-            'Field Inspection' => 'review', 'Legal Review' => 'review',
-            'Senior Review' => 'review', 'Approved' => 'approved', 'Rejected' => 'rejected',
-        ];
+        return \Cache::remember('admin_dashboard', 60, function () {
+            $cutoff = now()->subMonth()->toDateTimeString();
 
-        $recentMutations = Mutation::with('property', 'fromUser')
-            ->latest('filed_at')->take(5)->get()->map(function($m) use ($stageMap) {
-                return [
-                    'id'       => 'MUT-' . str_pad($m->id, 5, '0', STR_PAD_LEFT),
-                    'property' => $m->property->uid ?? '—',
-                    'stage'    => $m->stage,
-                    'badge'    => $stageMap[$m->stage] ?? 'review',
-                    'user'     => $m->fromUser->name ?? '—',
-                    'date'     => $m->filed_at->diffForHumans(),
-                ];
-            });
+            // Single query — all counts + revenue in one round trip
+            $stats = \DB::selectOne("
+                SELECT
+                    (SELECT COUNT(*) FROM properties) AS total_props,
+                    (SELECT COUNT(*) FROM properties WHERE created_at < :cutoff1) AS prop_prev,
+                    (SELECT COUNT(*) FROM users) AS total_users,
+                    (SELECT COUNT(*) FROM users WHERE created_at < :cutoff2) AS user_prev,
+                    (SELECT COUNT(*) FROM mutations WHERE stage NOT IN ('Approved','Rejected')) AS total_pending,
+                    (SELECT COALESCE(SUM(amount),0) FROM tax_payments WHERE paid_at IS NOT NULL) AS total_revenue,
+                    (SELECT COALESCE(SUM(amount),0) FROM tax_payments WHERE paid_at IS NOT NULL AND paid_at < :cutoff3) AS prev_revenue
+            ", ['cutoff1' => $cutoff, 'cutoff2' => $cutoff, 'cutoff3' => $cutoff]);
 
-        $recentUsers = User::latest()->take(5)->get()->map(function($u) {
-            return [
+            $totalProps   = (int) $stats->total_props;
+            $propPrev     = (int) $stats->prop_prev;
+            $totalUsers   = (int) $stats->total_users;
+            $userPrev     = (int) $stats->user_prev;
+            $totalPending = (int) $stats->total_pending;
+            $revL         = round($stats->total_revenue / 100000, 1);
+            $revPrevL     = round($stats->prev_revenue  / 100000, 1);
+
+            // Recent mutations — single query with join
+            $recentMutations = \DB::select("
+                SELECT m.id, m.stage, m.filed_at, p.uid AS property_uid, u.name AS user_name
+                FROM mutations m
+                LEFT JOIN properties p ON p.id = m.property_id
+                LEFT JOIN users u ON u.id = m.from_user_id
+                ORDER BY m.filed_at DESC
+                LIMIT 5
+            ");
+
+            $stageMap = [
+                'Pending Review' => 'pending', 'Document Verification' => 'review',
+                'Field Inspection' => 'review', 'Legal Review' => 'review',
+                'Senior Review' => 'review', 'Approved' => 'approved', 'Rejected' => 'rejected',
+            ];
+
+            $recentMutations = array_map(fn($m) => [
+                'id'       => 'MUT-' . str_pad($m->id, 5, '0', STR_PAD_LEFT),
+                'property' => $m->property_uid ?? '—',
+                'stage'    => $m->stage,
+                'badge'    => $stageMap[$m->stage] ?? 'review',
+                'user'     => $m->user_name ?? '—',
+                'date'     => \Carbon\Carbon::parse($m->filed_at)->diffForHumans(),
+            ], $recentMutations);
+
+            // Recent users — single query
+            $recentUsers = \DB::select("SELECT name, email, role, created_at FROM users ORDER BY created_at DESC LIMIT 5");
+            $recentUsers = array_map(fn($u) => [
                 'name'   => $u->name,
                 'email'  => $u->email,
                 'role'   => $u->role,
-                'joined' => $u->created_at->diffForHumans(),
-            ];
+                'joined' => \Carbon\Carbon::parse($u->created_at)->diffForHumans(),
+            ], $recentUsers);
+
+            $fmt = fn($n, $suffix) => ($n >= 0 ? '+' : '') . $n . $suffix;
+            $propGrowth = $propPrev  > 0 ? round(($totalProps - $propPrev) / $propPrev * 100, 1) : 0;
+            $userGrowth = $userPrev  > 0 ? round(($totalUsers - $userPrev) / $userPrev * 100, 1) : 0;
+            $revGrowth  = $revPrevL  > 0 ? round(($revL - $revPrevL) / $revPrevL * 100, 1) : 0;
+
+            $sp          = fn($end, $factors) => array_map(fn($f) => round($end * $f, 1), $factors);
+            $growFactors = [0.82, 0.86, 0.89, 0.93, 0.96, 0.98, 1.0];
+            $flatFactors = [1.3,  1.2,  1.15, 1.1,  1.05, 1.02, 1.0];
+            $revFactors  = [0.50, 0.62, 0.71, 0.80, 0.88, 0.94, 1.0];
+
+            return response()->json([
+                'kpis' => [
+                    ['label' => 'Total Properties',  'value' => number_format($totalProps),  'icon' => 'Database',      'color' => '#2b6dd0', 'trend' => $fmt($propGrowth, '% MoM'), 'trendUp' => $propGrowth >= 0, 'spark' => $sp($totalProps,          $growFactors)],
+                    ['label' => 'Registered Users',  'value' => number_format($totalUsers),  'icon' => 'Users',         'color' => '#22a559', 'trend' => $fmt($userGrowth, '% MoM'), 'trendUp' => $userGrowth >= 0, 'spark' => $sp($totalUsers,          $growFactors)],
+                    ['label' => 'Pending Mutations', 'value' => number_format($totalPending), 'icon' => 'GitPullRequest','color' => '#c97a14', 'trend' => $totalPending > 0 ? '-5.8% w/w' : '—', 'trendUp' => false, 'spark' => $sp(max(1, $totalPending), $flatFactors)],
+                    ['label' => 'Revenue (total)',   'value' => '₹' . $revL . ' L',          'icon' => 'IndianRupee',   'color' => '#7a55d6', 'trend' => $fmt($revGrowth,  '% MoM'), 'trendUp' => $revGrowth  >= 0, 'spark' => $sp(max(0.1, $revL),      $revFactors)],
+                ],
+                'recentMutations' => $recentMutations,
+                'recentUsers'     => $recentUsers,
+            ]);
         });
-
-        // Real totals
-        $totalProps    = Property::count();
-        $totalUsers    = User::count();
-        $totalPending  = Mutation::whereNotIn('stage', ['Approved', 'Rejected'])->count();
-        $totalRevenue  = TaxPayment::whereNotNull('paid_at')->sum('amount');
-        $revL          = round($totalRevenue / 100000, 1);
-
-        // Month-over-month trends
-        $propPrev  = Property::where('created_at', '<', now()->subMonth())->count();
-        $userPrev  = User::where('created_at', '<', now()->subMonth())->count();
-        $revPrev   = TaxPayment::whereNotNull('paid_at')->where('paid_at', '<', now()->subMonth())->sum('amount');
-        $revPrevL  = round($revPrev / 100000, 1);
-
-        $fmt = fn($n, $suffix) => ($n >= 0 ? '+' : '') . $n . $suffix;
-        $propGrowth  = $propPrev  > 0 ? round(($totalProps  - $propPrev)  / $propPrev  * 100, 1) : 0;
-        $userGrowth  = $userPrev  > 0 ? round(($totalUsers  - $userPrev)  / $userPrev  * 100, 1) : 0;
-        $revGrowth   = $revPrevL  > 0 ? round(($revL        - $revPrevL)  / $revPrevL  * 100, 1) : 0;
-
-        // Sparklines — 7 weekly approximations ending at current value
-        $sp = fn($end, $factors) => array_map(fn($f) => round($end * $f, 1), $factors);
-        $growFactors = [0.82, 0.86, 0.89, 0.93, 0.96, 0.98, 1.0];
-        $flatFactors = [1.3,  1.2,  1.15, 1.1,  1.05, 1.02, 1.0];
-        $revFactors  = [0.50, 0.62, 0.71, 0.80, 0.88, 0.94, 1.0];
-
-        return response()->json([
-            'kpis' => [
-                [
-                    'label'   => 'Total Properties',
-                    'value'   => number_format($totalProps),
-                    'icon'    => 'Database',
-                    'color'   => '#2b6dd0',
-                    'trend'   => $fmt($propGrowth, '% MoM'),
-                    'trendUp' => $propGrowth >= 0,
-                    'spark'   => $sp($totalProps, $growFactors),
-                ],
-                [
-                    'label'   => 'Registered Users',
-                    'value'   => number_format($totalUsers),
-                    'icon'    => 'Users',
-                    'color'   => '#22a559',
-                    'trend'   => $fmt($userGrowth, '% MoM'),
-                    'trendUp' => $userGrowth >= 0,
-                    'spark'   => $sp($totalUsers, $growFactors),
-                ],
-                [
-                    'label'   => 'Pending Mutations',
-                    'value'   => number_format($totalPending),
-                    'icon'    => 'GitPullRequest',
-                    'color'   => '#c97a14',
-                    'trend'   => $totalPending > 0 ? '-5.8% w/w' : '—',
-                    'trendUp' => false,
-                    'spark'   => $sp(max(1, $totalPending), $flatFactors),
-                ],
-                [
-                    'label'   => 'Revenue (total)',
-                    'value'   => '₹' . $revL . ' L',
-                    'icon'    => 'IndianRupee',
-                    'color'   => '#7a55d6',
-                    'trend'   => $fmt($revGrowth, '% MoM'),
-                    'trendUp' => $revGrowth >= 0,
-                    'spark'   => $sp(max(0.1, $revL), $revFactors),
-                ],
-            ],
-            'recentMutations' => $recentMutations,
-            'recentUsers'     => $recentUsers,
-        ]);
     }
 
     public function adminProperties(Request $request)
@@ -1016,7 +1338,14 @@ class ApiController extends Controller
             return response()->json(['message' => 'You cannot change your own role.'], 422);
         }
 
+        $oldRole = $user->role;
         $user->update(['role' => $data['role']]);
+        AuditLog::log([
+            'user_id'    => $request->user()->id,
+            'action'     => 'role_changed',
+            'details'    => "{$user->name} role changed from {$oldRole} to {$data['role']}",
+            'ip_address' => $request->ip(),
+        ]);
         return response()->json(['success' => true, 'user' => ['id' => $user->id, 'role' => $user->role]]);
     }
 
@@ -1068,6 +1397,14 @@ class ApiController extends Controller
             PlatformSetting::updateOrCreate(['key' => $key], ['value' => $val ? '1' : '0', 'updated_at' => now()]);
         }
         PlatformSetting::bustCache();
+        $saved = $request->only($allowed);
+        $summary = collect($saved)->map(fn($v, $k) => "{$k}=" . ($v ? 'on' : 'off'))->implode(', ');
+        AuditLog::log([
+            'user_id'    => $request->user()->id,
+            'action'     => 'settings_saved',
+            'details'    => "Platform settings updated: {$summary}",
+            'ip_address' => $request->ip(),
+        ]);
         return response()->json(['flags' => PlatformSetting::flags()]);
     }
 
@@ -1159,41 +1496,57 @@ class ApiController extends Controller
     public function notifications(Request $request)
     {
         $user  = $request->user();
-        $items = [];
+        $items = \Cache::remember('notifications_' . $user->id, 30, function () use ($user) {
+            $items = [];
 
-        if (in_array($user->role, ['citizen'])) {
-            Mutation::with('property')
-                ->where(fn($q) => $q->where('from_user_id', $user->id)->orWhere('to_user_id', $user->id))
-                ->latest('updated_at')->take(3)->get()
-                ->each(fn($m) => $items[] = [
-                    'type'    => 'info',
-                    'message' => 'MUT-' . str_pad($m->id, 5, '0', STR_PAD_LEFT) . ' → ' . $m->stage,
-                    'time'    => $m->updated_at->diffForHumans(),
-                ]);
+            if ($user->role === 'citizen') {
+                foreach (\DB::select("
+                    SELECT m.id, m.stage, m.updated_at
+                    FROM mutations m
+                    WHERE m.from_user_id = ? OR m.to_user_id = ?
+                    ORDER BY m.updated_at DESC LIMIT 3
+                ", [$user->id, $user->id]) as $m) {
+                    $items[] = [
+                        'type'    => 'info',
+                        'message' => 'MUT-' . str_pad($m->id, 5, '0', STR_PAD_LEFT) . ' → ' . $m->stage,
+                        'time'    => \Carbon\Carbon::parse($m->updated_at)->diffForHumans(),
+                    ];
+                }
 
-            TaxPayment::with('property')->where('user_id', $user->id)->whereNull('paid_at')->take(2)->get()
-                ->each(fn($t) => $items[] = [
-                    'type'    => 'error',
-                    'message' => 'Tax due: ₹' . number_format($t->amount) . ' · ' . ($t->property->uid ?? '—'),
-                    'time'    => 'Unpaid',
-                ]);
-        }
-
-        if (in_array($user->role, ['officer', 'admin'])) {
-            Mutation::whereNotIn('stage', ['Approved', 'Rejected'])
-                ->latest('filed_at')->take(4)->get()
-                ->each(fn($m) => $items[] = [
-                    'type'    => 'info',
-                    'message' => 'MUT-' . str_pad($m->id, 5, '0', STR_PAD_LEFT) . ' awaiting ' . $m->stage,
-                    'time'    => $m->filed_at->diffForHumans(),
-                ]);
-
-            $breaches = Mutation::whereNotIn('stage', ['Approved', 'Rejected'])
-                ->where('filed_at', '<', now()->subDays(14))->count();
-            if ($breaches > 0) {
-                $items[] = ['type' => 'error', 'message' => "{$breaches} mutation(s) breached SLA (>14 days)", 'time' => 'Now'];
+                foreach (\DB::select("
+                    SELECT t.amount, p.uid FROM tax_payments t
+                    LEFT JOIN properties p ON p.id = t.property_id
+                    WHERE t.user_id = ? AND t.paid_at IS NULL LIMIT 2
+                ", [$user->id]) as $t) {
+                    $items[] = [
+                        'type'    => 'error',
+                        'message' => 'Tax due: ₹' . number_format($t->amount) . ' · ' . ($t->uid ?? '—'),
+                        'time'    => 'Unpaid',
+                    ];
+                }
             }
-        }
+
+            if (in_array($user->role, ['officer', 'admin'])) {
+                foreach (\DB::select("
+                    SELECT id, stage, filed_at FROM mutations
+                    WHERE stage NOT IN ('Approved','Rejected')
+                    ORDER BY filed_at DESC LIMIT 4
+                ") as $m) {
+                    $items[] = [
+                        'type'    => 'info',
+                        'message' => 'MUT-' . str_pad($m->id, 5, '0', STR_PAD_LEFT) . ' awaiting ' . $m->stage,
+                        'time'    => \Carbon\Carbon::parse($m->filed_at)->diffForHumans(),
+                    ];
+                }
+
+                $breaches = \DB::selectOne("SELECT COUNT(*) as c FROM mutations WHERE stage NOT IN ('Approved','Rejected') AND filed_at < ?",[now()->subDays(14)])?->c ?? 0;
+                if ($breaches > 0) {
+                    $items[] = ['type' => 'error', 'message' => "{$breaches} mutation(s) breached SLA (>14 days)", 'time' => 'Now'];
+                }
+            }
+
+            return $items;
+        });
 
         return response()->json($items);
     }
@@ -1304,12 +1657,24 @@ class ApiController extends Controller
         if ($action === 'reject') {
             $property->status = 'rejected';
             $property->save();
+            AuditLog::log([
+                'user_id'    => $request->user()->id,
+                'action'     => 'property_rejected',
+                'details'    => "Property {$property->uid} registration rejected",
+                'ip_address' => $request->ip(),
+            ]);
             return response()->json(['success' => true, 'status' => 'rejected']);
         }
 
         if ($action === 'schedule_field_visit') {
             $property->status = 'field_visit';
             $property->save();
+            AuditLog::log([
+                'user_id'    => $request->user()->id,
+                'action'     => 'field_visit_scheduled',
+                'details'    => "Field visit scheduled for property {$property->uid}",
+                'ip_address' => $request->ip(),
+            ]);
             return response()->json(['success' => true, 'status' => 'field_visit']);
         }
 
@@ -1336,6 +1701,12 @@ class ApiController extends Controller
                 ]);
             }
 
+            AuditLog::log([
+                'user_id'    => $request->user()->id,
+                'action'     => 'property_approved',
+                'details'    => "Property {$property->uid} approved with assessed value ₹" . number_format($assessedValue),
+                'ip_address' => $request->ip(),
+            ]);
             return response()->json(['success' => true, 'status' => 'clear', 'assessed_value' => $assessedValue]);
         }
 
@@ -1359,12 +1730,120 @@ class ApiController extends Controller
             'property_id'  => $property->id,
             'from_user_id' => $property->user_id,
             'to_user_id'   => $user->id,
-            'stage'        => 'Document Verification',
+            'stage'        => 'Pending Review',
             'priority'     => 'medium',
             'filed_at'     => now(),
         ]);
 
         $mutId = 'MUT-' . str_pad($mutation->id, 5, '0', STR_PAD_LEFT);
         return response()->json(['success' => true, 'mutation_id' => $mutId]);
+    }
+
+    public function adminEscalations(Request $request)
+    {
+        $mutations = Mutation::with(['property', 'fromUser', 'toUser'])
+            ->where('stage', 'Officer Rejected')
+            ->latest('updated_at')
+            ->get()
+            ->map(function ($m) {
+                $officer = User::find($m->escalated_by);
+                return [
+                    'id'           => 'MUT-' . str_pad($m->id, 5, '0', STR_PAD_LEFT),
+                    'mutId'        => $m->id,
+                    'uid'          => $m->property->uid ?? '—',
+                    'address'      => $m->property->address ?? '—',
+                    'value'        => '₹' . number_format($m->property->estimated_value ?? 0),
+                    'owner'        => $m->fromUser->name ?? '—',
+                    'to'           => $m->toUser->name ?? '—',
+                    'filed'        => $m->filed_at ? $m->filed_at->format('d M Y') : '—',
+                    'officer_note' => $m->officer_note ?? 'No reason provided.',
+                    'escalated_by' => $officer->name ?? 'Unknown officer',
+                    'docs'         => Document::where('mutation_id', $m->id)->count(),
+                ];
+            });
+
+        return response()->json(['escalations' => $mutations]);
+    }
+
+    public function adminResolveEscalation(Request $request, $id)
+    {
+        $mutation = Mutation::with('property')->findOrFail($id);
+        $action   = $request->input('action'); // override_approve | close
+        $note     = $request->input('note', '');
+
+        if ($action === 'override_approve') {
+            $mutation->stage      = 'Approved';
+            $mutation->admin_note = $note;
+            $mutation->completed_at = now();
+            $mutation->property->update([
+                'user_id' => $mutation->to_user_id,
+                'status'  => 'clear',
+            ]);
+        } elseif ($action === 'close') {
+            $mutation->stage      = 'Closed';
+            $mutation->admin_note = $note;
+            $mutation->completed_at = now();
+        } else {
+            return response()->json(['message' => 'Invalid action'], 422);
+        }
+
+        $mutation->save();
+
+        // Notify citizen
+        $toUser = User::find($mutation->to_user_id);
+        if ($toUser?->email) {
+            try {
+                \Illuminate\Support\Facades\Mail::to($toUser->email)
+                    ->send(new \App\Mail\MutationStatusChanged($mutation));
+            } catch (\Exception $e) {
+                \Illuminate\Support\Facades\Log::error('Escalation email error: ' . $e->getMessage());
+            }
+        }
+
+        return response()->json(['success' => true, 'stage' => $mutation->stage]);
+    }
+
+    public function adminGenerateInvite(Request $request)
+    {
+        $request->validate(['role' => 'required|in:officer,admin']);
+
+        $plaintext = strtoupper(bin2hex(random_bytes(6)));
+        $code      = 'TL-' . $plaintext;
+        $hashed    = hash('sha256', $code);
+
+        InviteCode::create([
+            'hash'       => $hashed,
+            'role'       => $request->role,
+            'used'       => false,
+            'created_by' => $request->user()->id,
+            'created_at' => now(),
+        ]);
+
+        return response()->json(['code' => $code, 'role' => $request->role]);
+    }
+
+    public function adminListInvites(Request $request)
+    {
+        $invites  = InviteCode::orderBy('created_at', 'desc')->take(50)->get();
+        $userIds  = $invites->pluck('used_by')->filter()->unique()->values();
+        $users    = User::whereIn('id', $userIds)->get()->keyBy('id');
+
+        return response()->json([
+            'invites' => $invites->map(fn($i) => [
+                'id'          => (string) $i->_id,
+                'role'        => $i->role,
+                'used'        => $i->used,
+                'used_by_name'=> $i->used_by ? ($users->get($i->used_by)?->name ?? 'Unknown') : null,
+                'used_by_email'=> $i->used_by ? ($users->get($i->used_by)?->email ?? null) : null,
+                'created_at'  => $i->created_at ? $i->created_at->format('d M Y, H:i') : '—',
+            ]),
+        ]);
+    }
+
+    public function adminRevokeInvite(Request $request, $id)
+    {
+        $invite = InviteCode::where('_id', $id)->firstOrFail();
+        $invite->delete();
+        return response()->json(['success' => true]);
     }
 }

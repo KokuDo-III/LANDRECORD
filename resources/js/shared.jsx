@@ -115,7 +115,7 @@ const NAV = {
   citizen: {
     role: 'CITIZEN',
     accent: '#22a559',
-    user: { name: 'Aarav Mehta', sub: 'Citizen · Bengaluru', initials: 'AM' },
+    user: { name: 'Citizen', sub: 'Citizen · Portal', initials: 'C' },
     sections: [
       { label: 'Records', items: [
         { name:'Dashboard',     icon:'LayoutDashboard', key:'dashboard',  path:'/citizen/dashboard' },
@@ -136,12 +136,12 @@ const NAV = {
   officer: {
     role: 'OFFICER',
     accent: '#2b6dd0',
-    user: { name: 'Inspector R. Iyer', sub: 'Field Officer · Zone 04', initials: 'RI' },
+    user: { name: 'Officer', sub: 'Officer · Portal', initials: 'O' },
     sections: [
       { label: 'Workload', items: [
         { name:'Dashboard',      icon:'LayoutDashboard', key:'dashboard', path:'/officer/dashboard' },
-        { name:'Mutation Queue', icon:'GitPullRequest',  key:'mutations', path:'/officer/mutations', count: 23 },
-        { name:'Disputes',       icon:'Scale',           key:'disputes',  path:'/officer/disputes', count: 7 },
+        { name:'Mutation Queue', icon:'GitPullRequest',  key:'mutations', path:'/officer/mutations' },
+        { name:'Disputes',       icon:'Scale',           key:'disputes',  path:'/officer/disputes' },
       ]},
       { label: 'Verification', items: [
         { name:'New Registrations', icon:'ClipboardList', key:'registrations', path:'/officer/registrations' },
@@ -149,7 +149,7 @@ const NAV = {
         { name:'Field Visits',      icon:'MapPin',        key:'visits',        path:'/officer/visits' },
       ]},
       { label: 'Risk', items: [
-        { name:'Fraud Monitor', icon:'ShieldAlert', key:'fraud', path:'/officer/fraud', count: 3, badge:'bad' },
+        { name:'Fraud Monitor', icon:'ShieldAlert', key:'fraud', path:'/officer/fraud', badge:'bad' },
       ]},
     ]
   },
@@ -169,6 +169,7 @@ const NAV = {
       ]},
       { label: 'Operations', items: [
         { name:'Tax Engine', icon:'Calculator',      key:'tax',        path:'/admin/tax' },
+        { name:'Escalations', icon:'AlertTriangle',   key:'escalations', path:'/admin/escalations', badge:'bad' },
         { name:'Auctions',   icon:'Gavel',           key:'auctions',   path:'/admin/auctions', count: 5 },
       ]},
       { label: 'System', items: [
@@ -221,13 +222,24 @@ function Sidebar({ portal='citizen', activeKey }) {
   const displaySub  = storedUser ? `${storedUser.role} · ${storedUser.zone || 'Bengaluru'}` : cfg.user.sub;
   const initials = displayName.split(' ').map(w => w[0]).slice(0,2).join('');
 
-  const [ledgerStat, setLedgerStat] = useState('Syncing…');
+  const [flags, setFlags] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('tl_flags')) || {}; } catch { return {}; }
+  });
   useEffect(() => {
+    const handler = (e) => setFlags(e.detail || {});
+    window.addEventListener('tl:flags-updated', handler);
+    return () => window.removeEventListener('tl:flags-updated', handler);
+  }, []);
+  const FLAG_GATE = { fraud: 'fraud_detection', auctions: 'auction_module' };
+
+  const [ledgerStat, setLedgerStat] = useState('Ledger online');
+  useEffect(() => {
+    if (portal !== 'admin') return;
     window.apiFetch('/api/admin/dashboard')
       .then(r => r.ok ? r.json() : null)
       .then(d => d?.kpis?.[0]?.value && setLedgerStat(d.kpis[0].value + ' records · live'))
       .catch(() => setLedgerStat('Ledger online'));
-  }, []);
+  }, [portal]);
 
   const [citizenBadges, setCitizenBadges] = useState(null);
   const [officerBadges, setOfficerBadges] = useState(null);
@@ -263,12 +275,11 @@ function Sidebar({ portal='citizen', activeKey }) {
     return it.count ?? null;
   };
 
-  const handleLogout = async () => {
-    try { await logout(); } catch (_) {}
+  const handleLogout = () => {
     localStorage.removeItem('tl_token');
     localStorage.removeItem('tl_user');
     localStorage.removeItem('tl_flags');
-    window.location.href = '/logout'; // hits Laravel → destroys session → redirects to /login
+    window.location.href = '/logout';
   };
   return (
     <aside className="flex flex-col h-full w-[260px] shrink-0 border-r"
@@ -279,20 +290,25 @@ function Sidebar({ portal='citizen', activeKey }) {
       <div className="px-1 pb-3">
         <RolePill role={cfg.role} color={cfg.accent}/>
       </div>
-      <div className="px-3 pb-2">
-        <div className="relative">
-          <input className="input-field pl-9 text-[13px]" placeholder="Search records, IDs…" style={{background:'var(--surface)'}}
-                 onKeyDown={e => { if(e.key==='Enter' && e.target.value.trim()) { navigate('/citizen/properties'); e.target.value=''; } }}/>
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-500"><Icon name="Search" size={14}/></span>
-          <span className="absolute right-2 top-1/2 -translate-y-1/2 kbd">⌘K</span>
+      {portal !== 'admin' && (
+        <div className="px-3 pb-2">
+          <div className="relative">
+            <input className="input-field pl-9 text-[13px]" placeholder="Search records, IDs…" style={{background:'var(--surface)'}}
+                   onKeyDown={e => { if(e.key==='Enter' && e.target.value.trim()) { navigate('/citizen/properties'); e.target.value=''; } }}/>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-500"><Icon name="Search" size={14}/></span>
+            <span className="absolute right-2 top-1/2 -translate-y-1/2 kbd">⌘K</span>
+          </div>
         </div>
-      </div>
+      )}
 
       <nav className="flex-1 overflow-auto px-2.5 pt-1 pb-3">
         {cfg.sections.map(section => (
           <div key={section.label} className="mb-1">
             <div className="nav-section">{section.label}</div>
-            {section.items.map(it => {
+            {section.items.filter(it => {
+              const fk = FLAG_GATE[it.key];
+              return !fk || flags[fk] !== false;
+            }).map(it => {
               const isActive = it.key === activeKey;
               return (
                 <div key={it.key} className={`nav-item ${isActive ? 'active':''}`}
@@ -468,11 +484,12 @@ function Screen({ children, className='' }) {
 }
 
 function PortalFrame({ portal, activeKey, crumbs, action, children, search=true }) {
+  const showSearch = search && portal !== 'admin';
   return (
     <Screen>
       <Sidebar portal={portal} activeKey={activeKey}/>
       <div className="flex-1 flex flex-col min-w-0">
-        <TopBar portal={portal} crumbs={crumbs} action={action} search={search}/>
+        <TopBar portal={portal} crumbs={crumbs} action={action} search={showSearch}/>
         <div className="flex-1 overflow-auto">{children}</div>
       </div>
     </Screen>

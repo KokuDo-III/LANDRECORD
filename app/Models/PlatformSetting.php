@@ -2,14 +2,12 @@
 
 namespace App\Models;
 
-use MongoDB\Laravel\Eloquent\Model;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 
 class PlatformSetting extends Model
 {
-    protected $connection = 'mongodb';
-    protected $collection = 'platform_settings';
-    protected $guarded    = [];
+    protected $guarded = [];
 
     public static function flags(): array
     {

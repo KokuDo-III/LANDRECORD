@@ -4,6 +4,8 @@ if (import.meta.hot) import.meta.hot.decline();
 function CitizenMarketplace() {
   const { data, loading }   = window.useApi('/api/marketplace', null);
   const myProps             = window.useApi('/api/properties', null);
+  const mutationsData       = window.useApi('/api/citizen/mutations', null);
+  const [tab, setTab]       = React.useState('browse');
   const [search, setSearch] = React.useState('');
   const [zone, setZone]     = React.useState('All');
   const [selected, setSelected] = React.useState(null);
@@ -13,6 +15,15 @@ function CitizenMarketplace() {
   const [buying, setBuying]   = React.useState(false);
   const [myListings, setMyListings] = React.useState({});
   const { toast, Toasts }   = window.useToast();
+
+  const storedUser = React.useMemo(() => {
+    try { return JSON.parse(localStorage.getItem('tl_user')); } catch { return null; }
+  }, []);
+
+  const myRequests = React.useMemo(() => {
+    const all = mutationsData?.data?.mutations || [];
+    return all.filter(m => m.to === storedUser?.name);
+  }, [mutationsData?.data, storedUser]);
 
   const listings  = data?.listings || [];
   const myProperties = myProps?.data || [];
@@ -47,7 +58,7 @@ function CitizenMarketplace() {
       toast(forSale ? 'Property listed for sale' : 'Listing removed');
       setListingModal(null);
     } catch {
-      toast('Something went wrong');
+      toast('Something went wrong', 'error');
     } finally {
       setSaving(false);
     }
@@ -62,7 +73,7 @@ function CitizenMarketplace() {
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.message || 'Request failed');
-      toast(`Purchase request filed — ${d.mutation_id}. An officer will coordinate the transfer.`, 'success');
+      toast(`Request sent (${d.mutation_id}) — redirected to an officer for review. You'll be notified once approved.`, 'success');
       setSelected(null);
     } catch (e) {
       toast(e.message || 'Could not submit request. Please try again.', 'error');
@@ -71,13 +82,7 @@ function CitizenMarketplace() {
     }
   };
 
-  if (loading || myProps.loading) return (
-    <PortalFrame portal="citizen" activeKey="marketplace" crumbs={['Citizen', 'Marketplace']}>
-      <div className="px-8 py-10 grid grid-cols-3 gap-4 animate-pulse">
-        {[0,1,2,3,4,5].map(i => <div key={i} className="card h-48" style={{background:'var(--line)'}}/>)}
-      </div>
-    </PortalFrame>
-  );
+  if (loading || myProps.loading) return <div className="p-8">Loading...</div>;
 
   return (
     <PortalFrame portal="citizen" activeKey="marketplace" crumbs={['Citizen', 'Marketplace']}>
@@ -87,16 +92,79 @@ function CitizenMarketplace() {
         title={<>Available <span className="display-italic">listings</span></>}
         subtitle="Properties listed for sale by registered owners. Contact via mutation request to initiate transfer."
         action={
-          myProperties.length > 0 && (
-            <button onClick={() => setSelected('my')}
+          <div className="flex gap-2.5">
+            {myProperties.length > 0 && (
+              <button onClick={() => setSelected('my')} className="btn">
+                <Icon name="Tag" size={14}/> List my property
+              </button>
+            )}
+            <button onClick={() => setTab(t => t === 'browse' ? 'requests' : 'browse')}
                     className="btn btn-primary">
-              <Icon name="Tag" size={14}/> List my property
+              <Icon name={tab === 'browse' ? 'ClipboardList' : 'Store'} size={14}/>
+              {tab === 'browse' ? `My Requests (${myRequests.length})` : 'Browse listings'}
             </button>
-          )
+          </div>
         }
       />
 
       <div className="px-8 pb-10 space-y-5">
+
+        {/* My purchase requests panel */}
+        {tab === 'requests' && (
+          <div className="panel overflow-hidden">
+            <div className="px-6 pt-5 pb-4 border-b" style={{ borderColor: 'var(--line)' }}>
+              <div className="display text-[20px] text-ink-900 leading-none">My Purchase Requests</div>
+              <div className="text-[12px] text-ink-500 mt-1">Properties you've requested to buy — tracked through the mutation pipeline</div>
+            </div>
+            {myRequests.length === 0 ? (
+              <div className="flex flex-col items-center py-14 gap-3">
+                <Icon name="ShoppingBag" size={32} className="text-ink-300"/>
+                <div className="text-[13px] text-ink-400">No purchase requests yet — browse listings and click Request.</div>
+              </div>
+            ) : (
+              <table className="tl-table">
+                <thead>
+                  <tr><th>Mutation</th><th>Property</th><th>Seller</th><th>Stage</th><th>Filed</th><th>Progress</th></tr>
+                </thead>
+                <tbody>
+                  {myRequests.map(m => {
+                    const stageColor = { submitted:'#8a8f82', doc:'#2b6dd0', field:'#22a559', legal:'#7a55d6', senior:'#c97a14', approved:'#22a559', rejected:'#b53224' };
+                    const pct = m.progress ?? 0;
+                    return (
+                      <tr key={m.mutId}>
+                        <td className="font-mono text-[12.5px] font-semibold text-ink-900">{m.id}</td>
+                        <td>
+                          <div className="text-[13px] text-ink-900 font-medium truncate max-w-[160px]">{m.property?.address}</div>
+                          <div className="font-mono text-[10.5px] text-ink-400">{m.property?.uid}</div>
+                        </td>
+                        <td className="text-[13px] text-ink-700">{m.from}</td>
+                        <td>
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold"
+                                style={{ background: `${stageColor[m.stage] || '#8a8f82'}18`, color: stageColor[m.stage] || '#5a665b' }}>
+                            <span className="dot" style={{ background: stageColor[m.stage] || '#8a8f82' }}/>
+                            {m.rawStage}
+                          </span>
+                        </td>
+                        <td className="text-[12px] text-ink-500">{m.filed_at}</td>
+                        <td>
+                          <div className="flex items-center gap-2">
+                            <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--line)', minWidth: 80 }}>
+                              <div className="h-full rounded-full" style={{ width: `${pct}%`, background: m.stage === 'rejected' ? '#b53224' : '#22a559' }}/>
+                            </div>
+                            <span className="font-mono text-[11px] text-ink-500">{pct}%</span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
+        {/* Filters — only when browsing */}
+        {tab === 'browse' && <>
 
         {/* Filters */}
         <div className="flex items-center gap-3 flex-wrap">
@@ -200,6 +268,7 @@ function CitizenMarketplace() {
             ))}
           </div>
         )}
+        </> /* end browse tab */}
       </div>
 
       {/* Listing detail slide-over */}

@@ -13,6 +13,7 @@
 /.nova
 /.phpunit.cache
 /.vscode
+/.mcp.json
 /.zed
 /auth.json
 /node_modules

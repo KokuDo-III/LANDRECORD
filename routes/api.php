@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Auth;
 // ── Public auth endpoints ─────────────────────────────────────────────────────
 // Public: platform flags (checked before auth for maintenance mode)
 Route::get('/platform/flags', function () {
-    return response()->json(\App\Models\PlatformSetting::flags());
+    return response()->json(\Cache::remember('platform_flags', 120, fn() => \App\Models\PlatformSetting::flags()));
 });
 
 Route::post('/forgot-password', function (Request $request) {
@@ -26,17 +26,42 @@ Route::post('/forgot-password', function (Request $request) {
 Route::post('/login', function (Request $request) {
     $creds = $request->validate(['email' => 'required|email', 'password' => 'required']);
     if (!Auth::attempt($creds)) {
+        \App\Models\AuditLog::log([
+            'user_id'    => null,
+            'action'     => 'login_failed',
+            'details'    => 'Failed login attempt for ' . $request->email,
+            'ip_address' => $request->ip(),
+        ]);
         return response()->json(['message' => 'Invalid credentials'], 401);
     }
     $user = Auth::user();
     $token = $user->createToken('spa')->plainTextToken;
+    try { \App\Models\AuditLog::log([
+        'user_id'    => $user->id,
+        'action'     => 'login',
+        'details'    => "{$user->name} logged in as {$user->role}",
+        'ip_address' => $request->ip(),
+    ]); } catch (\Exception $e) {}
     return response()->json(['token' => $token, 'user' => $user]);
 });
 
 Route::post('/logout', function (Request $request) {
+    $user = $request->user();
+    if ($user) {
+        \App\Models\AuditLog::log([
+            'user_id'    => $user->id,
+            'action'     => 'logout',
+            'details'    => "{$user->name} logged out",
+            'ip_address' => $request->ip(),
+        ]);
+    }
     $request->user()?->currentAccessToken()?->delete();
     return response()->json(['message' => 'Logged out']);
 })->middleware('auth:sanctum');
+
+// Public properties search — auth is optional; gated by public_search flag when unauthenticated
+Route::get('/properties', [ApiController::class, 'properties']);
+Route::get('/public/search', [ApiController::class, 'publicSearch']);
 
 // ── Protected endpoints ───────────────────────────────────────────────────────
 Route::middleware(['auth:sanctum'])->group(function () {
@@ -51,11 +76,14 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::get('/marketplace',           [ApiController::class, 'marketplace']);
     Route::patch('/properties/{id}/listing', [ApiController::class, 'toggleListing']);
     Route::post('/citizen/taxes/{id}/pay', [ApiController::class, 'payTax']);
+    Route::post('/create-order', [ApiController::class, 'createOrder']);
+    Route::post('/verify-payment', [ApiController::class, 'verifyPayment']);
+
     Route::get('/citizen/documents',  [ApiController::class, 'citizenDocuments']);
     Route::get('/citizen/receipts',   [ApiController::class, 'citizenReceipts']);
     Route::get('/citizen/disputes',   [ApiController::class, 'citizenDisputes']);
     Route::post('/citizen/disputes',  [ApiController::class, 'citizenFileDispute']);
-    Route::get('/properties',         [ApiController::class, 'properties']);
+    Route::post('/citizen/disputes/{id}/documents', [ApiController::class, 'uploadDisputeDocument']);
     Route::get('/properties/{id}',    [ApiController::class, 'propertyDetail']);
     Route::post('/mutations',                       [ApiController::class, 'submitMutation']);
     Route::post('/mutations/{id}/documents',        [ApiController::class, 'uploadMutationDocument']);
@@ -85,7 +113,16 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::patch('/admin/users/{id}/role', [ApiController::class, 'updateUserRole']);
     Route::get('/admin/tax',         [ApiController::class, 'adminTax']);
     Route::get('/admin/auctions',    [ApiController::class, 'adminAuctions']);
+    Route::post('/admin/auctions',   [ApiController::class, 'createAuction']);
+    Route::get('/admin/system-info', [ApiController::class, 'systemInfo']);
     Route::get('/admin/audit',       [ApiController::class, 'adminAudit']);
     Route::get('/admin/settings',    [ApiController::class, 'adminGetSettings']);
     Route::patch('/admin/settings',  [ApiController::class, 'adminSaveSettings']);
+
+    Route::get('/admin/escalations',              [ApiController::class, 'adminEscalations']);
+    Route::patch('/admin/escalations/{id}',       [ApiController::class, 'adminResolveEscalation']);
+
+    Route::get('/admin/invites',          [ApiController::class, 'adminListInvites']);
+    Route::post('/admin/invites',         [ApiController::class, 'adminGenerateInvite']);
+    Route::delete('/admin/invites/{id}',  [ApiController::class, 'adminRevokeInvite']);
 });

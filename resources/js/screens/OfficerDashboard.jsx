@@ -14,13 +14,7 @@ function OfficerDashboard() {
   const { toast, Toasts } = window.useToast();
   const { data, loading } = window.useApi('/api/officer/dashboard', null);
 
-  if (loading || !data) return (
-    <PortalFrame portal="officer" activeKey="dashboard" crumbs={['Officer','Dashboard']}>
-      <div className="px-8 py-10 grid grid-cols-4 gap-5 animate-pulse">
-        {[0,1,2,3].map(i => <div key={i} className="card h-32" style={{background:'var(--line)'}}/>)}
-      </div>
-    </PortalFrame>
-  );
+  if (loading || !data) return <div className="p-8">Loading...</div>;
 
   const { kpis, stageCounts, priorityQueue, recentResolved } = data;
 

@@ -1,147 +1,119 @@
 import React from 'react';
 
-function StageBadge({ stage }) {
-  const map = {
-    submitted: { fg:'#5a665b', bg:'#efece0', dot:'#8a8f82', l:'Submitted' },
-    doc:       { fg:'#1f4d99', bg:'#dde9fb', dot:'#2b6dd0', l:'Doc Verification' },
-    field:     { fg:'#0f3b22', bg:'#dbf0e2', dot:'#22a559', l:'Field Verification' },
-    legal:     { fg:'#553a99', bg:'#e6def8', dot:'#7a55d6', l:'Legal Review' },
-    senior:    { fg:'#a85a0c', bg:'#fbeed0', dot:'#c97a14', l:'Senior Review' },
-    approved:  { fg:'#0f3b22', bg:'#dbf0e2', dot:'#22a559', l:'Approved' },
-    rejected:  { fg:'#b53224', bg:'#fae0db', dot:'#b53224', l:'Rejected' },
-  };
-  const it = map[stage] || { fg:'#5a665b', bg:'#efece0', dot:'#8a8f82', l: stage || '—' };
+const STAGE_ORDER = ['Pending Review','Document Verification','Field Inspection','Legal Review','Senior Review','Approved'];
+
+const STAGE_META = {
+  'Pending Review':        { color:'#5a665b', bg:'#efece0', label:'Pending Review' },
+  'Document Verification': { color:'#1f4d99', bg:'#dde9fb', label:'Doc Verification' },
+  'Field Inspection':      { color:'#0f3b22', bg:'#dbf0e2', label:'Field Inspection' },
+  'Legal Review':          { color:'#553a99', bg:'#e6def8', label:'Legal Review' },
+  'Senior Review':         { color:'#a85a0c', bg:'#fbeed0', label:'Senior Review' },
+  'Approved':              { color:'#0f3b22', bg:'#dbf0e2', label:'Approved' },
+  'Rejected':              { color:'#b53224', bg:'#fae0db', label:'Rejected' },
+  'Officer Rejected':      { color:'#b53224', bg:'#fae0db', label:'Escalated to Admin' },
+  'Closed':                { color:'#5a665b', bg:'#efece0', label:'Permanently Closed' },
+};
+
+function StagePill({ stage }) {
+  const m = STAGE_META[stage] || { color:'#5a665b', bg:'#efece0', label: stage || '—' };
   return (
-    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium"
-          style={{color: it.fg, background: it.bg}}>
-      <span className="dot" style={{background: it.dot}}/>{it.l}
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-semibold"
+          style={{color: m.color, background: m.bg}}>
+      <span className="w-1.5 h-1.5 rounded-full" style={{background: m.color}}/>
+      {m.label}
     </span>
   );
 }
 
-// Build the 7-stage workflow timeline from the current rawStage
-const STAGE_ORDER = ['Pending Review','Document Verification','Field Inspection','Legal Review','Senior Review','Approved'];
-const STAGE_LABELS = {
-  'Pending Review':       'Submitted',
-  'Document Verification':'Doc Verification',
-  'Field Inspection':     'Field Verification',
-  'Legal Review':         'Legal Review',
-  'Senior Review':        'Senior Review',
-  'Approved':             'Mutation Registered',
-};
-
-function buildTimeline(rawStage) {
-  if (rawStage === 'Rejected') {
-    return STAGE_ORDER.map((s, i) => ({
-      label: STAGE_LABELS[s],
-      done: false, active: false, rejected: i === 0,
-      who: '—', when: i === 0 ? 'Rejected' : 'Cancelled',
-    }));
-  }
-  const current = STAGE_ORDER.indexOf(rawStage);
-  return STAGE_ORDER.map((s, i) => ({
-    label: STAGE_LABELS[s],
-    done:   i < current,
-    active: i === current,
-    rejected: false,
-    who: i < current ? 'System / Officer' : i === current ? 'In progress' : '—',
-    when: i < current ? 'Completed' : i === current ? 'In progress' : 'Pending',
-  }));
-}
-
 function OfficerMutationQueue() {
   const { toast, Toasts } = window.useToast();
-  const [rows, setRows]       = React.useState([]);
-  const [loading, setLoading] = React.useState(true);
-  const [filter, setFilter]   = React.useState('all');
-  const [search, setSearch]   = React.useState('');
-  const [open, setOpen]       = React.useState(false);
+  const [rows, setRows]         = React.useState([]);
+  const [loading, setLoading]   = React.useState(true);
+  const [filter, setFilter]     = React.useState('all');
+  const [search, setSearch]     = React.useState('');
   const [selected, setSelected] = React.useState(null);
-  const [actioning, setActioning] = React.useState(false);
-  const [note, setNote]       = React.useState('');
-  const [editNote, setEditNote] = React.useState(false);
-  const [page, setPage]       = React.useState(1);
+  const [actioning, setActioning] = React.useState(null); // null | 'advance' | 'reject' | 'send_back' | 'step_back'
+  const [note, setNote]         = React.useState('');
+  const [page, setPage]         = React.useState(1);
   const PAGE_SIZE = 10;
 
-  React.useEffect(() => {
+  const load = () => {
     setLoading(true);
     window.apiFetch('/api/officer/mutations')
       .then(r => r.json())
       .then(d => { setRows(Array.isArray(d) ? d : []); setLoading(false); })
       .catch(() => setLoading(false));
-  }, []);
-
-  // Real KPIs derived from actual rows
-  const kpis = React.useMemo(() => {
-    const pending  = rows.filter(r => r.stage !== 'approved' && r.stage !== 'rejected');
-    const avgDays  = pending.length ? (pending.reduce((s,r) => s + (r.days||0), 0) / pending.length).toFixed(1) : '0';
-    const breaches = rows.filter(r => (r.days||0) > 14 && r.stage !== 'approved' && r.stage !== 'rejected').length;
-    const resolved = rows.filter(r => r.stage === 'approved' || r.stage === 'rejected').length;
-    return [
-      { l:'Pending in queue',   v: pending.length,  c:'#2b6dd0', i:'Inbox',         s:'open mutations', filterKey:'all' },
-      { l:'Avg. days pending',  v: avgDays,          c:'#c97a14', i:'Clock',         s:'across open queue', filterKey:null },
-      { l:'SLA breaches (>14d)',v: breaches,         c:'#b53224', i:'AlertTriangle', s:'need urgent action', filterKey:'sla' },
-      { l:'Resolved total',     v: resolved,         c:'#22a559', i:'CheckCircle2',  s:'approved + rejected', filterKey:'approved' },
-    ];
-  }, [rows]);
-
-  const openRow = (r) => {
-    setSelected(r);
-    setNote('');
-    setEditNote(false);
-    setOpen(true);
   };
 
+  React.useEffect(() => { load(); }, []);
+
   const stageToKey = (s) => {
-    const m = { 'Pending Review':'submitted','Document Verification':'doc','Field Inspection':'field','Legal Review':'legal','Senior Review':'senior','Approved':'approved','Rejected':'rejected' };
-    return m[s] || 'doc';
+    const m = {
+      'Pending Review':'submitted','Document Verification':'doc',
+      'Field Inspection':'field','Legal Review':'legal',
+      'Senior Review':'senior','Approved':'approved','Rejected':'rejected'
+    };
+    return m[s] || 'submitted';
   };
 
   const doAction = async (action) => {
-    if (!selected) return;
-    setActioning(true);
+    if (!selected || actioning) return;
+    setActioning(action);
     try {
       const r = await window.apiFetch(`/api/mutations/${selected.mutId}/stage`, {
         method: 'PATCH',
-        body: JSON.stringify({ action }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, note }),
       });
       const d = await r.json();
-      if (d.success) {
+      if (!r.ok) {
+        toast(d.message || 'Action failed', 'error');
+      } else if (d.success) {
         const updated = { ...selected, rawStage: d.stage, stage: stageToKey(d.stage) };
         setRows(prev => prev.map(row => row.mutId === selected.mutId ? { ...row, ...updated } : row));
         setSelected(updated);
-        if (action === 'reject') { toast(`${selected.id} has been rejected`); setOpen(false); }
-        else { toast(`${selected.id} → ${d.stage}`); }
-        if (d.stage === 'Approved') setOpen(false);
+        setNote('');
+        toast(`${selected.id} → ${d.stage}`);
+        if (action === 'reject' || d.stage === 'Approved') setSelected(null);
       }
-    } catch(e) { toast('Action failed — please retry', 'error'); }
-    setActioning(false);
+    } catch (e) {
+      toast(e?.message || 'Action failed — please retry', 'error');
+    } finally {
+      setActioning(null);
+    }
   };
 
-  const stages = [
+  const FILTER_TABS = [
     { k:'all',       l:'All' },
-    { k:'submitted', l:'Submitted' },
+    { k:'submitted', l:'Pending' },
     { k:'doc',       l:'Doc Verification' },
-    { k:'field',     l:'Field Verification' },
+    { k:'field',     l:'Field Inspection' },
     { k:'legal',     l:'Legal Review' },
     { k:'senior',    l:'Senior Review' },
     { k:'approved',  l:'Approved' },
     { k:'rejected',  l:'Rejected' },
-  ].map(s => ({ ...s, n: s.k === 'all' ? rows.length : rows.filter(r => r.stage === s.k).length }));
+  ];
 
   const filtered = rows.filter(r => {
-    let matchStage;
-    if (filter === 'sla') matchStage = (r.days||0) > 14 && r.stage !== 'approved' && r.stage !== 'rejected';
-    else matchStage = filter === 'all' || r.stage === filter;
+    const matchStage = filter === 'all' || r.stage === filter;
     const q = search.toLowerCase();
-    const matchSearch = !q || r.id?.toLowerCase().includes(q) || r.uid?.toLowerCase().includes(q) || r.owner?.toLowerCase().includes(q) || r.address?.toLowerCase().includes(q);
+    const matchSearch = !q || r.id?.toLowerCase().includes(q) || r.uid?.toLowerCase().includes(q) || r.owner?.toLowerCase().includes(q);
     return matchStage && matchSearch;
   });
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const paginated  = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const paginated  = filtered.slice((page-1)*PAGE_SIZE, page*PAGE_SIZE);
 
-  const timeline = selected ? buildTimeline(selected.rawStage) : [];
+  const pending  = rows.filter(r => !['approved','rejected'].includes(r.stage)).length;
+  const breaches = rows.filter(r => (r.days||0) > 14 && !['approved','rejected'].includes(r.stage)).length;
+  const resolved = rows.filter(r => ['approved','rejected'].includes(r.stage)).length;
+  const avgDays  = pending ? (rows.filter(r=>!['approved','rejected'].includes(r.stage)).reduce((s,r)=>s+(r.days||0),0)/pending).toFixed(1) : 0;
+
+  const timeline = selected ? (() => {
+    if (selected.rawStage === 'Rejected') return STAGE_ORDER.map((s,i) => ({ label: s, done:false, active:false, rejected: i===0 }));
+    const cur = STAGE_ORDER.indexOf(selected.rawStage);
+    return STAGE_ORDER.map((s,i) => ({ label:s, done:i<cur, active:i===cur, rejected:false }));
+  })() : [];
 
   return (
     <PortalFrame portal="officer" activeKey="mutations" crumbs={['Workload','Mutation Queue']}>
@@ -149,389 +121,293 @@ function OfficerMutationQueue() {
       <PageHeader
         eyebrow="Verification workflow"
         title={<>Mutation <span className="display-italic">queue</span></>}
-        subtitle="Track and process ownership transfer requests through the 7-stage workflow."
+        subtitle="Process ownership transfer requests through the 7-stage verification workflow."
         action={
-          <div className="flex gap-2.5">
+          <div className="flex gap-2">
             <div className="relative">
               <input className="input-field pl-9 text-[13px]" placeholder="Search ID, UID, owner…"
-                     value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} style={{width:220}}/>
+                     value={search} onChange={e=>{ setSearch(e.target.value); setPage(1); }} style={{width:220}}/>
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-500"><Icon name="Search" size={14}/></span>
-              {search && <button onClick={()=>setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-400 hover:text-ink-900"><Icon name="X" size={12}/></button>}
+              {search && <button onClick={()=>setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-400"><Icon name="X" size={12}/></button>}
             </div>
-            <button onClick={() => {
-              window.downloadCSV('mutations.csv', filtered.map(r=>({id:r.id,uid:r.uid,owner:r.owner,to:r.to,stage:r.rawStage,days:r.days,value:r.value,priority:r.priority})));
-              toast(`Exported ${filtered.length} mutations`);
-            }} className="btn"><Icon name="Download" size={14}/> Export</button>
-            <button onClick={() => toast('Select rows using checkboxes to bulk advance or reject', 'info')} className="btn btn-primary">
-              <Icon name="Zap" size={14}/> Bulk action
+            <button onClick={()=>{ window.downloadCSV('mutations.csv', filtered.map(r=>({id:r.id,uid:r.uid,owner:r.owner,stage:r.rawStage,days:r.days}))); toast('Exported'); }} className="btn">
+              <Icon name="Download" size={14}/> Export
             </button>
           </div>
         }
       />
 
       <div className="px-8 pb-10 space-y-5">
-        {/* KPI strip — survey parcels */}
-        {(() => {
-          const parseCorners = pts => pts.trim().split(/\s+/).map(p => p.split(',').map(Number));
-          const LOTS = [
-            { id:'LOT 01', pts:'18,22  258,8   252,168  14,178' },
-            { id:'LOT 02', pts:'10,16  242,8   268,174  36,178' },
-            { id:'LOT 03', pts:'14,8   256,24  248,168  8,162'  },
-            { id:'LOT 04', pts:'32,20  260,10  272,174  6,166'  },
-          ];
-          return (
-            <div className="panel overflow-hidden">
-              <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0" style={{borderColor:'var(--line)'}}>
-                {kpis.map((k, i) => {
-                  const isActive  = filter === k.filterKey;
-                  const isUrgent  = k.c === '#b53224' && Number(k.v) > 0;
-                  const clickable = !!k.filterKey;
-                  const lot       = LOTS[i];
-                  const corners   = parseCorners(lot.pts);
-                  const fill      = isActive ? `${k.c}22` : `${k.c}0d`;
-                  const sw        = isActive ? 2.2 : 1.5;
-                  const pinFill   = isActive ? k.c : '#f4f1e6';
-                  const pinStroke = k.c;
 
-                  return (
-                    <div key={i}
-                         onClick={() => clickable && setFilter(k.filterKey)}
-                         className="p-3 transition-colors"
-                         style={{cursor: clickable ? 'pointer' : 'default', background: isActive ? `${k.c}06` : 'transparent'}}>
-                      <svg viewBox="0 0 280 196" style={{display:'block', width:'100%'}}>
-                        <defs>
-                          <pattern id={`dots-${i}`} width="22" height="22" patternUnits="userSpaceOnUse">
-                            <circle cx="0" cy="0" r="0.9" fill={k.c} opacity="0.22"/>
-                          </pattern>
-                          <clipPath id={`parcel-${i}`}>
-                            <polygon points={lot.pts}/>
-                          </clipPath>
-                        </defs>
-
-                        {/* Dot grid clipped to parcel */}
-                        <rect width="280" height="196" fill={`url(#dots-${i})`} clipPath={`url(#parcel-${i})`}/>
-
-                        {/* Parcel polygon */}
-                        <polygon points={lot.pts} fill={fill} stroke={k.c} strokeWidth={sw} strokeLinejoin="round"/>
-
-                        {/* Survey corner pins */}
-                        {corners.map(([x, y], ci) => (
-                          <g key={ci}>
-                            <circle cx={x} cy={y} r={5}   fill={pinFill}   stroke={pinStroke} strokeWidth="1.5"/>
-                            <circle cx={x} cy={y} r={1.8} fill={pinStroke}/>
-                          </g>
-                        ))}
-
-                        {/* Lot ID */}
-                        <text x="26" y="40"
-                              fontFamily="'JetBrains Mono', monospace"
-                              fontSize="9.5" fill={k.c} opacity="0.85" letterSpacing="2.5">
-                          {lot.id}
-                        </text>
-
-                        {/* Number */}
-                        <text x="24" y="122"
-                              fontFamily="'Instrument Serif', Georgia, serif"
-                              fontSize="78" fill="#0e1812">
-                          {k.v}
-                        </text>
-
-                        {/* URGENT block */}
-                        {isUrgent && (
-                          <g>
-                            <rect x="24" y="128" width="64" height="18" rx="3" fill="#b53224"/>
-                            <text x="56" y="141"
-                                  fontFamily="'JetBrains Mono', monospace"
-                                  fontSize="8.5" fill="white" textAnchor="middle"
-                                  fontWeight="bold" letterSpacing="2">URGENT</text>
-                          </g>
-                        )}
-
-                        {/* Metric label */}
-                        <text x="24" y={isUrgent ? 162 : 144}
-                              fontFamily="Inter, system-ui, sans-serif"
-                              fontSize="9.5" fill="#0e1812" fontWeight="700" letterSpacing="1.8">
-                          {k.l.toUpperCase()}
-                        </text>
-
-                        {/* Sub text */}
-                        <text x="24" y={isUrgent ? 176 : 158}
-                              fontFamily="Inter, system-ui, sans-serif"
-                              fontSize="9" fill="#8a8f82">
-                          {k.s}
-                        </text>
-
-                        {/* Area annotation — bottom-right corner */}
-                        <text x="254" y="186"
-                              fontFamily="'JetBrains Mono', monospace"
-                              fontSize="7.5" fill={k.c} opacity="0.5"
-                              textAnchor="end" letterSpacing="0.5">
-                          {['~0.24 ha', '~0.31 ha', '~0.18 ha', '~0.28 ha'][i]}
-                        </text>
-                      </svg>
-                    </div>
-                  );
-                })}
+        {/* KPI Cards */}
+        <div className="grid grid-cols-4 gap-4">
+          {[
+            { label:'Pending in queue',    value: pending,  icon:'Inbox',         color:'#2b6dd0', sub:'open mutations' },
+            { label:'Avg. days pending',   value: avgDays,  icon:'Clock',         color:'#c97a14', sub:'across open queue' },
+            { label:'SLA breaches (>14d)', value: breaches, icon:'AlertTriangle', color:'#b53224', sub:'need urgent action' },
+            { label:'Resolved total',      value: resolved, icon:'CheckCircle2',  color:'#22a559', sub:'approved + rejected' },
+          ].map((k,i) => (
+            <div key={i} className="panel p-5 flex items-center gap-4">
+              <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                   style={{background:`${k.color}18`, color:k.color}}>
+                <Icon name={k.icon} size={20}/>
+              </div>
+              <div>
+                <div className="text-[11px] text-ink-500 uppercase tracking-wider">{k.label}</div>
+                <div className="text-[28px] font-bold text-ink-900 leading-tight font-mono">{k.value}</div>
+                <div className="text-[11px] text-ink-400">{k.sub}</div>
               </div>
             </div>
-          );
-        })()}
-
-        {/* Stage pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {stages.map(s=>(
-            <button key={s.k} onClick={()=>{ setFilter(s.k); setPage(1); }}
-              className="px-3.5 py-1.5 rounded-full text-[12.5px] font-medium whitespace-nowrap inline-flex items-center gap-2"
-              style={filter===s.k
-                ? {background:'var(--ink)', color:'#fbf9f0', border:'1px solid var(--ink)'}
-                : {background:'var(--surface)', color:'var(--ink-2)', border:'1px solid var(--line-2)'}}>
-              {s.l}
-              <span className="font-mono text-[10.5px]" style={{opacity:.7}}>{s.n}</span>
-            </button>
           ))}
-          {filter === 'sla' && (
-            <button onClick={()=>setFilter('all')}
-              className="px-3.5 py-1.5 rounded-full text-[12.5px] font-medium whitespace-nowrap inline-flex items-center gap-2"
-              style={{background:'var(--red)', color:'#fff', border:'1px solid var(--red)'}}>
-              SLA Breaches <Icon name="X" size={12}/>
-            </button>
-          )}
         </div>
 
-        {/* Table + slide-over */}
-        <div className="relative">
-          <div className="panel overflow-hidden">
-            <table className="tl-table">
-              <thead>
-                <tr>
-                  <th style={{width:40}}>#</th>
-                  <th>Mutation ID</th>
-                  <th>Property UID</th>
-                  <th>Transferor</th>
-                  <th>Current stage</th>
-                  <th>Filed</th>
-                  <th>Days</th>
-                  <th>Value</th>
-                  <th>Priority</th>
-                  <th style={{width:60}}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading && <tr><td colSpan={10} className="text-center text-ink-500 py-8">Loading…</td></tr>}
-                {!loading && filtered.length === 0 && (
-                  <tr><td colSpan={10} className="text-center text-ink-500 py-8">
-                    {search ? `No mutations match "${search}"` : 'No mutations in this stage.'}
-                  </td></tr>
-                )}
-                {paginated.map(r=>(
-                  <tr key={r.mutId} style={selected?.mutId===r.mutId?{background:'var(--leaf-50)'}:{}}
-                      className="cursor-pointer hover:bg-[var(--surface-warm)]" onClick={()=>openRow(r)}>
-                    <td className="text-ink-500 font-mono text-[12px]">{String(r.n).padStart(2,'0')}</td>
-                    <td><span className="font-mono text-[13px] text-ink-900 underline underline-offset-2">{r.id}</span></td>
-                    <td className="font-mono text-[12.5px] text-ink-500">{r.uid}</td>
-                    <td className="text-ink-900 font-medium">{r.owner}</td>
-                    <td><StageBadge stage={r.stage}/></td>
-                    <td className="font-mono text-[12.5px] text-ink-700">{r.filed}</td>
-                    <td className={`font-mono text-[12.5px] font-semibold ${r.days>14?'text-rose-600':r.days>7?'text-amber-600':'text-ink-700'}`}>{r.days}d</td>
-                    <td className="font-mono text-[12.5px] text-ink-900">{r.value}</td>
-                    <td onClick={e=>e.stopPropagation()}><StatusBadge status={r.priority}/></td>
-                    <td className="text-right" onClick={e=>e.stopPropagation()}>
-                      <button onClick={()=>openRow(r)} className="p-1.5 text-ink-500 hover:text-ink-900 rounded"><Icon name="Eye" size={14}/></button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="flex items-center justify-between px-6 py-3 border-t" style={{borderColor:'var(--line)'}}>
-              <div className="text-[12px] text-ink-500">
-                Showing <span className="text-ink-900 font-mono">{filtered.length ? (page-1)*PAGE_SIZE+1 : 0}–{Math.min(page*PAGE_SIZE, filtered.length)}</span> of <span className="text-ink-900 font-mono">{filtered.length}</span>
+        {/* Filter tabs */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {FILTER_TABS.map(t => {
+            const count = t.k === 'all' ? rows.length : rows.filter(r=>r.stage===t.k).length;
+            return (
+              <button key={t.k} onClick={()=>{ setFilter(t.k); setPage(1); }}
+                      className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[12.5px] font-medium"
+                      style={filter===t.k
+                        ? {background:'var(--ink)', color:'#fbf9f0'}
+                        : {background:'var(--surface)', color:'var(--ink-2)', border:'1px solid var(--line-2)'}}>
+                {t.l}
+                <span className="font-mono text-[10.5px] opacity-70">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Main layout: table + detail panel */}
+        <div className="flex gap-5 items-start">
+
+          {/* Table */}
+          <div className="flex-1 min-w-0 panel overflow-hidden">
+            {loading ? (
+              <div className="flex items-center justify-center py-20 text-ink-400">
+                <Icon name="Loader" size={20} className="animate-spin mr-3"/> Loading mutations…
               </div>
-              <div className="flex items-center gap-1">
-                <button onClick={()=>setPage(p=>Math.max(1,p-1))} disabled={page===1} className="btn text-[12px] px-2.5" style={page===1?{opacity:.4}:{}}><Icon name="ChevronLeft" size={14}/></button>
-                {Array.from({length:totalPages},(_,i)=>i+1)
-                  .filter(n=>n===1||n===totalPages||Math.abs(n-page)<=1)
-                  .map((n,i,arr)=>(
-                    <React.Fragment key={n}>
-                      {i>0 && arr[i-1]!==n-1 && <span className="text-ink-400 px-1">…</span>}
-                      <button onClick={()=>setPage(n)} className="text-[12.5px] font-mono w-8 h-8 rounded-full"
-                              style={n===page?{background:'var(--ink)', color:'#fbf9f0'}:{color:'var(--ink-2)'}}>{n}</button>
-                    </React.Fragment>
-                  ))}
-                <button onClick={()=>setPage(p=>Math.min(totalPages,p+1))} disabled={page===totalPages} className="btn text-[12px] px-2.5" style={page===totalPages?{opacity:.4}:{}}><Icon name="ChevronRight" size={14}/></button>
+            ) : filtered.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-20 gap-3">
+                <div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{background:'var(--surface)'}}>
+                  <Icon name="Inbox" size={24} className="text-ink-400"/>
+                </div>
+                <div className="text-[15px] font-semibold text-ink-900">No mutations found</div>
+                <div className="text-[13px] text-ink-400">
+                  {search ? `No results for "${search}"` : 'No mutations in this stage.'}
+                </div>
               </div>
-            </div>
+            ) : (
+              <>
+                <table className="tl-table">
+                  <thead>
+                    <tr>
+                      <th>Mutation ID</th>
+                      <th>Property UID</th>
+                      <th>Transferor</th>
+                      <th>Stage</th>
+                      <th>Filed</th>
+                      <th>Days</th>
+                      <th>Priority</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginated.map(r => (
+                      <tr key={r.mutId}
+                          className="cursor-pointer hover:bg-[var(--surface-warm)] transition-colors"
+                          style={selected?.mutId===r.mutId ? {background:'var(--leaf-50)'} : {}}
+                          onClick={() => setSelected(r)}>
+                        <td><span className="font-mono text-[12.5px] text-ink-900 font-semibold">{r.id}</span></td>
+                        <td><span className="font-mono text-[12px] text-ink-500">{r.uid}</span></td>
+                        <td className="font-medium text-ink-900">{r.owner}</td>
+                        <td><StagePill stage={r.rawStage}/></td>
+                        <td className="font-mono text-[12px] text-ink-500">{r.filed}</td>
+                        <td>
+                          <span className={`font-mono text-[12.5px] font-semibold ${(r.days||0)>14?'text-rose-600':(r.days||0)>7?'text-amber-600':'text-ink-700'}`}>
+                            {r.days}d {(r.days||0)>14 && <span className="text-[10px]">⚠</span>}
+                          </span>
+                        </td>
+                        <td><StatusBadge status={r.priority}/></td>
+                        <td className="text-right">
+                          <button onClick={e=>{ e.stopPropagation(); setSelected(r); }}
+                                  className="btn text-[12px] px-2.5 py-1">
+                            <Icon name="Eye" size={13}/> Review
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {/* Pagination */}
+                <div className="flex items-center justify-between px-5 py-3 border-t" style={{borderColor:'var(--line)'}}>
+                  <span className="text-[12px] text-ink-500">
+                    {(page-1)*PAGE_SIZE+1}–{Math.min(page*PAGE_SIZE, filtered.length)} of {filtered.length}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button onClick={()=>setPage(p=>Math.max(1,p-1))} disabled={page===1} className="btn px-2.5" style={page===1?{opacity:.4}:{}}><Icon name="ChevronLeft" size={14}/></button>
+                    <span className="text-[12.5px] font-mono px-2 text-ink-700">{page} / {totalPages}</span>
+                    <button onClick={()=>setPage(p=>Math.min(totalPages,p+1))} disabled={page===totalPages} className="btn px-2.5" style={page===totalPages?{opacity:.4}:{}}><Icon name="ChevronRight" size={14}/></button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
-          {/* Slide-over panel */}
-          {open && selected && (
-            <>
-              <div className="absolute inset-0" style={{background:'rgba(14,24,18,0.25)'}} onClick={()=>setOpen(false)}/>
-              <div className="absolute right-0 top-0 bottom-0 w-[480px] flex flex-col overflow-hidden"
-                   style={{background:'var(--surface)', borderLeft:'1px solid var(--line)', boxShadow:'-30px 0 60px -20px rgba(14,24,18,0.25)'}}>
+          {/* Detail Panel */}
+          {selected ? (
+            <div className="w-[400px] shrink-0 panel overflow-hidden flex flex-col" style={{maxHeight:'80vh', position:'sticky', top:24}}>
 
-                {/* Header aerial */}
-                <div className="relative h-[160px] shrink-0">
-                  <Aerial variant={1} parcel={true} className="absolute inset-0"/>
-                  <div className="absolute inset-0" style={{background:'rgba(14,24,18,0.50)'}}/>
-                  <div className="absolute top-4 left-5 right-5 flex items-center justify-between">
-                    <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full" style={{background:'rgba(255,255,255,0.95)'}}>
-                      <span className="font-mono text-[11px] text-ink-900">{selected.id}</span>
-                      <StageBadge stage={selected.stage}/>
+              {/* Panel header */}
+              <div className="p-5 border-b flex items-start justify-between gap-3" style={{borderColor:'var(--line)'}}>
+                <div>
+                  <div className="font-mono text-[12px] text-ink-500 mb-1">{selected.id}</div>
+                  <div className="text-[15px] font-bold text-ink-900 leading-tight">{selected.address || selected.uid}</div>
+                  <div className="font-mono text-[12px] text-ink-500 mt-1">{selected.uid} · {selected.value}</div>
+                  <div className="mt-2"><StagePill stage={selected.rawStage}/></div>
+                </div>
+                <button onClick={()=>setSelected(null)} className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+                        style={{background:'var(--surface)', border:'1px solid var(--line)'}}>
+                  <Icon name="X" size={14}/>
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-auto p-5 space-y-5">
+
+                {/* Parties */}
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { label:'Transferor', value: selected.owner },
+                    { label:'Transferee', value: selected.to || '—' },
+                    { label:'Est. value',  value: selected.value },
+                    { label:'Days pending', value: `${selected.days}d ${(selected.days||0)>14?'⚠ SLA breach':''}` },
+                  ].map(f => (
+                    <div key={f.label} className="p-3 rounded-xl" style={{background:'var(--surface-warm)', border:'1px solid var(--line)'}}>
+                      <div className="text-[10.5px] text-ink-500 uppercase tracking-wider mb-1">{f.label}</div>
+                      <div className={`text-[13px] font-semibold ${f.label==='Days pending'&&(selected.days||0)>14?'text-rose-600':'text-ink-900'}`}>{f.value}</div>
                     </div>
-                    <button onClick={()=>setOpen(false)} className="w-8 h-8 rounded-full flex items-center justify-center"
-                            style={{background:'rgba(255,255,255,0.95)', color:'#0e1812'}}>
-                      <Icon name="X" size={14}/>
-                    </button>
-                  </div>
-                  <div className="absolute bottom-4 left-5 right-5">
-                    <div className="display text-[22px] text-white leading-tight truncate">{selected.address || selected.uid}</div>
-                    <div className="text-[12px] text-white/85 mt-1 font-mono">{selected.uid} · {selected.value}</div>
-                  </div>
+                  ))}
                 </div>
 
-                <div className="flex-1 overflow-auto px-5 py-5 space-y-5">
-                  {/* Parties */}
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <div className="text-[10.5px] text-ink-500 uppercase tracking-wider">Transferor</div>
-                      <div className="text-[13px] text-ink-900 mt-1 font-medium">{selected.owner}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10.5px] text-ink-500 uppercase tracking-wider">Transferee</div>
-                      <div className="text-[13px] text-ink-900 mt-1 font-medium">{selected.to || '—'}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10.5px] text-ink-500 uppercase tracking-wider">Estimated value</div>
-                      <div className="text-[13px] text-ink-900 mt-1 font-mono">{selected.value}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10.5px] text-ink-500 uppercase tracking-wider">Filed</div>
-                      <div className="text-[13px] text-ink-900 mt-1 font-mono">{selected.filed}</div>
-                      <div className={`text-[11px] mt-0.5 font-medium ${selected.days>14?'text-rose-600':selected.days>7?'text-amber-600':'text-ink-500'}`}>
-                        {selected.days} days pending {selected.days>14?'⚠ SLA breach':''}
-                      </div>
-                    </div>
+                {/* Documents */}
+                <div>
+                  <div className="text-[10.5px] uppercase tracking-wider text-ink-500 mb-2">
+                    Documents ({(selected.documents||[]).length})
                   </div>
-
-                  {/* Documents — real data from API */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="text-[10.5px] uppercase tracking-wider text-ink-500">
-                        Documents ({(selected.documents || []).length})
+                  {(selected.documents||[]).length === 0 ? (
+                    <div className="rounded-xl p-4" style={{background:'var(--red-soft)', border:'1.5px solid rgba(181,50,36,0.25)'}}>
+                      <div className="flex items-center gap-2 mb-1">
+                        <Icon name="AlertTriangle" size={15} style={{color:'#b53224'}}/>
+                        <span className="text-[13px] font-bold" style={{color:'#b53224'}}>No documents uploaded</span>
                       </div>
-                      {(selected.documents || []).length > 0 && (
-                        <button onClick={() => toast('Packaging all documents for download…')}
-                                className="text-[11.5px] text-ink-900 underline underline-offset-2">
-                          Download all
-                        </button>
-                      )}
-                    </div>
-                    {(selected.documents || []).length === 0 ? (
-                      <div className="text-[12.5px] text-ink-400 text-center py-4 rounded-xl"
-                           style={{background:'var(--surface-warm)', border:'1px solid var(--line)'}}>
-                        No documents uploaded for this mutation yet.
-                      </div>
-                    ) : (
-                      <div className="space-y-1.5">
-                        {(selected.documents || []).map((d, i) => (
-                          <div key={i} className="flex items-center gap-3 p-2.5 rounded-xl"
-                               style={{background:'var(--surface-warm)', border:'1px solid var(--line)'}}>
-                            <div className="w-8 h-9 rounded-md flex items-center justify-center"
-                                 style={{background:'var(--ink)', color:'#fbf9f0'}}>
-                              <Icon name="FileText" size={13}/>
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="text-[12.5px] text-ink-900 font-medium truncate">{d.name}</div>
-                              <div className="text-[10.5px] text-ink-500 font-mono">{d.type} · {d.size ? (d.size / 1024).toFixed(0) + ' KB' : '—'}</div>
-                            </div>
-                            <StatusBadge status={d.status === 'Verified' ? 'verified' : 'pending'}/>
-                            <button onClick={() => toast(`Downloading "${d.name}"…`)}
-                                    className="text-ink-400 hover:text-ink-900 p-1">
-                              <Icon name="Download" size={13}/>
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Workflow timeline — dynamic from actual stage */}
-                  <div>
-                    <div className="text-[10.5px] uppercase tracking-wider text-ink-500 mb-2">Workflow timeline</div>
-                    <div className="relative">
-                      <div className="absolute left-[11px] top-2 bottom-2 w-px" style={{background:'var(--line-2)'}}/>
-                      <div className="space-y-3">
-                        {timeline.map((st,i)=>(
-                          <div key={i} className="relative flex gap-3 items-start">
-                            <div className="w-6 h-6 rounded-full flex items-center justify-center relative z-10 shrink-0"
-                                 style={st.done   ? {background:'#22a559', color:'#fff'}
-                                      : st.active ? {background:'var(--ink)', color:'#fbf9f0', boxShadow:'0 0 0 3px rgba(14,24,18,0.10)'}
-                                      : st.rejected? {background:'var(--red)', color:'#fff'}
-                                      :              {background:'#fff', color:'var(--mute)', border:'1px solid var(--line-2)'}}>
-                              {st.done ? <Icon name="Check" size={11}/> :
-                               st.rejected ? <Icon name="X" size={11}/> :
-                               <span className="font-mono text-[10px]">{i+1}</span>}
-                            </div>
-                            <div className="flex-1 pt-0.5">
-                              <div className={`text-[12.5px] ${st.active?'text-ink-900 font-semibold':st.done?'text-ink-700':'text-ink-400'}`}>{st.label}</div>
-                              <div className="text-[10.5px] text-ink-500 mt-0.5 font-mono">{st.when}</div>
-                            </div>
-                          </div>
-                        ))}
+                      <div className="text-[12px] leading-relaxed" style={{color:'#7a1a10'}}>
+                        Citizen has not attached any supporting documents. You cannot advance this mutation — use <strong>Send Back to Citizen</strong> to request them.
                       </div>
                     </div>
-                  </div>
-
-                  {/* Officer note — editable */}
-                  <div className="p-3 rounded-xl" style={{background:'var(--leaf-50)', border:'1px solid #cae6d2'}}>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <div className="flex items-center gap-2 text-[11px] font-semibold text-ink-900">
-                        <Icon name="MessageSquare" size={12}/> Officer note
-                      </div>
-                      {!editNote ? (
-                        <button onClick={()=>setEditNote(true)} className="text-[11px] text-ink-700 underline underline-offset-2">Edit</button>
-                      ) : (
-                        <div className="flex gap-2">
-                          <button onClick={()=>setEditNote(false)} className="text-[11px] text-ink-500">Cancel</button>
-                          <button onClick={()=>{ setEditNote(false); toast('Note saved'); }} className="text-[11px] text-ink-900 font-semibold">Save</button>
-                        </div>
-                      )}
-                    </div>
-                    {editNote ? (
-                      <textarea value={note} onChange={e=>setNote(e.target.value)}
-                        placeholder="Add field observations, boundary notes, document remarks…"
-                        className="w-full text-[12px] text-ink-700 leading-relaxed bg-transparent resize-none outline-none"
-                        style={{minHeight:72}} autoFocus/>
-                    ) : (
-                      <div className="text-[12px] text-ink-700 leading-relaxed cursor-text" onClick={()=>setEditNote(true)}>
-                        {note || <span className="text-ink-400 italic">No note yet — click Edit to add one.</span>}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Actions footer */}
-                <div className="px-5 py-4 border-t flex gap-3" style={{borderColor:'var(--line)', background:'var(--surface-warm)'}}>
-                  {selected.stage !== 'approved' && selected.stage !== 'rejected' ? (
-                    <>
-                      <button onClick={()=>doAction('reject')} disabled={actioning}
-                              className="btn btn-danger flex-1 justify-center">
-                        <Icon name="X" size={14}/> {actioning ? '…' : 'Reject'}
-                      </button>
-                      <button onClick={()=>doAction('advance')} disabled={actioning}
-                              className="btn btn-primary flex-1 justify-center">
-                        <Icon name="Check" size={14}/> {actioning ? '…' : 'Advance stage'}
-                      </button>
-                    </>
                   ) : (
-                    <div className="flex-1 flex items-center justify-center gap-2 text-[13px] text-ink-500 py-1">
-                      <StageBadge stage={selected.stage}/>
-                      <span>— no further action required</span>
+                    <div className="space-y-2">
+                      {(selected.documents||[]).map((d,i) => (
+                        <div key={i} className="flex items-center gap-3 p-3 rounded-xl"
+                             style={{background:'var(--surface-warm)', border:'1px solid var(--line)'}}>
+                          <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                               style={{background:'var(--ink)', color:'#fbf9f0'}}>
+                            <Icon name="FileText" size={13}/>
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="text-[12.5px] font-medium text-ink-900 truncate">{d.name}</div>
+                            <div className="text-[11px] text-ink-500">{d.type}</div>
+                          </div>
+                          <StatusBadge status={d.status==='Verified'?'verified':'pending'}/>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
+
+                {/* Timeline */}
+                <div>
+                  <div className="text-[10.5px] uppercase tracking-wider text-ink-500 mb-3">Workflow progress</div>
+                  <div className="relative">
+                    <div className="absolute left-[11px] top-0 bottom-0 w-px" style={{background:'var(--line-2)'}}/>
+                    <div className="space-y-3">
+                      {timeline.map((st,i) => (
+                        <div key={i} className="relative flex gap-3 items-center">
+                          <div className="w-6 h-6 rounded-full flex items-center justify-center z-10 shrink-0"
+                               style={st.done    ? {background:'#22a559', color:'#fff'}
+                                    : st.active  ? {background:'var(--ink)', color:'#fbf9f0', boxShadow:'0 0 0 3px rgba(14,24,18,0.10)'}
+                                    : st.rejected? {background:'#b53224', color:'#fff'}
+                                    :              {background:'#fff', border:'1px solid var(--line-2)', color:'var(--mute)'}}>
+                            {st.done ? <Icon name="Check" size={11}/> :
+                             st.rejected ? <Icon name="X" size={11}/> :
+                             <span className="text-[10px] font-mono">{i+1}</span>}
+                          </div>
+                          <span className={`text-[12.5px] ${st.active?'font-semibold text-ink-900':st.done?'text-ink-600':'text-ink-400'}`}>
+                            {st.label}
+                            {st.active && <span className="ml-2 text-[10.5px] font-normal text-ink-400">← current</span>}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
-            </>
+
+              {/* Action buttons */}
+              <div className="border-t" style={{borderColor:'var(--line)', background:'var(--surface-warm)'}}>
+                {selected.stage !== 'approved' && selected.stage !== 'rejected' && selected.rawStage !== 'Officer Rejected' && selected.rawStage !== 'Closed' ? (
+                  <>
+                    <div className="px-4 pt-3 pb-2">
+                      <textarea value={note} onChange={e=>setNote(e.target.value)}
+                        placeholder="Add a note for send back or escalation (required for reject)…"
+                        className="w-full text-[12px] text-ink-700 leading-relaxed outline-none resize-none rounded-xl p-3"
+                        style={{background:'var(--surface)', border:'1px solid var(--line)', minHeight:64}}/>
+                    </div>
+                    <div className="px-4 pb-4 grid grid-cols-2 gap-2">
+                      <button onClick={()=>{ if(!note.trim()){toast('Add a note before escalating','error');return;} doAction('reject'); }}
+                              disabled={!!actioning}
+                              className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[12px] font-semibold"
+                              style={{background:'var(--red-soft)', color:'#b53224', border:'1.5px solid rgba(181,50,36,0.25)', opacity: actioning&&actioning!=='reject'?.6:1}}>
+                        <Icon name="AlertTriangle" size={13}/> {actioning==='reject'?'Escalating…':'Escalate to Admin'}
+                      </button>
+                      <button onClick={()=>{ if(!note.trim()){toast('Add a note before sending back','error');return;} doAction('send_back'); }}
+                              disabled={!!actioning}
+                              className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[12px] font-semibold"
+                              style={{background:'var(--amber-soft)', color:'#a85a0c', border:'1.5px solid #ecd49c', opacity: actioning&&actioning!=='send_back'?.6:1}}>
+                        <Icon name="RotateCcw" size={13}/> {actioning==='send_back'?'Sending back…':'Send Back to Citizen'}
+                      </button>
+                      <button onClick={()=>{ if(!note.trim()){toast('Add a note before stepping back','error');return;} doAction('step_back'); }}
+                              disabled={!!actioning || selected.rawStage === 'Pending Review'}
+                              className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[12px] font-semibold"
+                              style={selected.rawStage==='Pending Review'
+                                ? {background:'var(--surface)', color:'var(--mute)', border:'1px solid var(--line)', opacity:.4, pointerEvents:'none'}
+                                : {background:'var(--surface)', color:'var(--ink-2)', border:'1px solid var(--line-2)', opacity: actioning&&actioning!=='step_back'?.6:1}}>
+                        <Icon name="ArrowLeft" size={13}/> {actioning==='step_back'?'Stepping back…':'Step Back'}
+                      </button>
+                      <button onClick={()=>doAction('advance')}
+                              disabled={!!actioning || (selected.documents||[]).length === 0}
+                              className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[12px] font-semibold btn-primary"
+                              style={(selected.documents||[]).length===0?{opacity:.4, pointerEvents:'none'}:{opacity: actioning&&actioning!=='advance'?.6:1}}>
+                        <Icon name="ArrowRight" size={13}/> {actioning==='advance'?'Advancing…':'Advance Stage'}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="p-4 text-center text-[13px] text-ink-400">
+                    <StagePill stage={selected.rawStage}/> <span className="ml-2">No further action needed</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="w-[400px] shrink-0 panel flex flex-col items-center justify-center py-16 gap-3"
+                 style={{position:'sticky', top:24}}>
+              <div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{background:'var(--surface)'}}>
+                <Icon name="MousePointer" size={22} className="text-ink-400"/>
+              </div>
+              <div className="text-[14px] font-semibold text-ink-900">Select a mutation</div>
+              <div className="text-[12.5px] text-ink-400 text-center px-6">Click any row to review details, documents and advance the workflow.</div>
+            </div>
           )}
         </div>
       </div>

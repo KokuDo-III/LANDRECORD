@@ -55,13 +55,7 @@ function CitizenMutationTracker() {
   const [tab, setTab] = React.useState('all');
   const { toast, Toasts } = window.useToast();
 
-  if (loading || !data) return (
-    <PortalFrame portal="citizen" activeKey="mutations" crumbs={['Citizen', 'My Mutations']}>
-      <div className="px-8 py-10 space-y-4 animate-pulse">
-        {[0,1,2].map(i => <div key={i} className="card h-28" style={{background:'var(--line)'}}/>)}
-      </div>
-    </PortalFrame>
-  );
+  if (loading || !data) return <div className="p-8">Loading...</div>;
 
   const { mutations } = data;
 

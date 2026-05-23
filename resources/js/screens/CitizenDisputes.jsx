@@ -22,16 +22,11 @@ function CitizenDisputes() {
   const [form, setForm]           = React.useState({ property_id: '', type: 'Ownership', description: '' });
   const [formBusy, setFormBusy]   = React.useState(false);
   const [formError, setFormError] = React.useState('');
+  const [evidenceFile, setEvidenceFile] = React.useState(null);
   const { toast, Toasts }         = window.useToast();
   const propertiesData            = window.useApi('/api/properties', null);
 
-  if (loading || !data) return (
-    <PortalFrame portal="citizen" activeKey="disputes" crumbs={['Citizen', 'Disputes']}>
-      <div className="px-8 py-10 space-y-4 animate-pulse">
-        {[0,1,2].map(i => <div key={i} className="card h-20" style={{background:'var(--line)'}}/>)}
-      </div>
-    </PortalFrame>
-  );
+  if (loading || !data) return <div className="p-8">Loading...</div>;
 
   const { disputes, counts } = data;
   const properties = propertiesData?.data || [];
@@ -71,8 +66,17 @@ function CitizenDisputes() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || 'Failed to file dispute');
+
+      if (evidenceFile && json.dispute?.id) {
+        const fd = new FormData();
+        fd.append('file', evidenceFile);
+        fd.append('name', evidenceFile.name);
+        await window.apiFetchFormData(`/api/citizen/disputes/${json.dispute.id}/documents`, fd);
+      }
+
       setFiling(false);
       setForm({ property_id: '', type: 'Ownership', description: '' });
+      setEvidenceFile(null);
       toast('Dispute filed successfully');
       window.location.reload();
     } catch (err) {
@@ -376,6 +380,26 @@ function CitizenDisputes() {
                           value={form.description}
                           onChange={e => setForm(f => ({...f, description: e.target.value}))}/>
                 <div className="text-[11px] text-ink-400 mt-1">{form.description.length} characters (min 10)</div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold text-ink-600 uppercase tracking-widest">Evidence (optional)</label>
+                <label className="flex items-center gap-3 mt-2 p-3 rounded-xl cursor-pointer"
+                       style={{ border: `2px dashed ${evidenceFile ? '#22a559' : 'var(--line-2)'}`, background: evidenceFile ? 'var(--leaf-soft)' : 'var(--bg)' }}>
+                  <input type="file" accept=".pdf,.jpg,.jpeg,.png" style={{ display: 'none' }}
+                         onChange={e => setEvidenceFile(e.target.files[0] || null)}/>
+                  <Icon name={evidenceFile ? 'FileCheck' : 'Paperclip'} size={16}
+                        style={{ color: evidenceFile ? '#22a559' : 'var(--ink-3)', shrink: 0 }}/>
+                  <span className="text-[12.5px]" style={{ color: evidenceFile ? '#0f3b22' : 'var(--mute)' }}>
+                    {evidenceFile ? evidenceFile.name : 'Attach a photo, PDF, or document…'}
+                  </span>
+                  {evidenceFile && (
+                    <button type="button" onClick={e => { e.preventDefault(); setEvidenceFile(null); }}
+                            className="ml-auto text-ink-400 hover:text-rose-600">
+                      <Icon name="X" size={13}/>
+                    </button>
+                  )}
+                </label>
               </div>
 
               {formError && (

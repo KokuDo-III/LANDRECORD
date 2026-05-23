@@ -125,6 +125,7 @@ function PropertyDetail() {
         action={
           <div className="flex gap-2.5">
             <button onClick={handleKhata} className="btn"><Icon name="Download" size={14}/> Khata extract</button>
+            <button onClick={() => window.open(`/ec/${p.id}`, '_blank')} className="btn"><Icon name="FileCheck" size={14}/> Download EC</button>
             <button onClick={handleShare} className="btn"><Icon name="Share2" size={14}/> Share</button>
             <button onClick={() => navigate('/citizen/mutations/new')} className="btn btn-primary">
               <Icon name="GitPullRequest" size={14}/> Request mutation

@@ -20,13 +20,7 @@ function AdminUsers() {
     if (data?.users) setUsers(data.users);
   }, [data]);
 
-  if (loading || !users) return (
-    <PortalFrame portal="admin" activeKey="users" crumbs={['Records', 'Users']}>
-      <div className="px-8 py-10 space-y-3 animate-pulse">
-        {[0,1,2,3,4].map(i => <div key={i} className="card h-14" style={{background:'var(--line)'}}/>)}
-      </div>
-    </PortalFrame>
-  );
+  if (loading || !users) return <div className="p-8">Loading...</div>;
 
   const roleCounts = { All: users.length };
   users.forEach(u => { roleCounts[u.role] = (roleCounts[u.role] || 0) + 1; });

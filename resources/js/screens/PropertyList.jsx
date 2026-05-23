@@ -48,7 +48,7 @@ const DOC_TYPES = [
 function RegisterPropertyModal({ onClose, onSuccess }) {
   const [step, setStep] = React.useState(1);
   const [form, setForm] = React.useState({
-    surveyNumber: '', uid: '', docType: '', ownerName: '', city: '', area: '', description: '', declaredValue: '',
+    surveyNumber: '', uid: '', docType: '', ownerName: '', subRegistrar: '', city: '', area: '', description: '', declaredValue: '',
   });
   const [docFile, setDocFile] = React.useState(null);
   const [submitting, setSubmitting] = React.useState(false);
@@ -62,7 +62,7 @@ function RegisterPropertyModal({ onClose, onSuccess }) {
     return () => document.removeEventListener('keydown', handler);
   }, [onClose]);
 
-  const canStep1 = form.surveyNumber.trim() && form.docType && form.ownerName.trim();
+  const canStep1 = form.surveyNumber.trim() && form.docType && form.ownerName.trim() && form.subRegistrar.trim();
   const canStep2 = form.city.trim() && form.area.trim() && form.description.trim() && form.declaredValue;
 
   const handleSubmit = async () => {
@@ -71,13 +71,14 @@ function RegisterPropertyModal({ onClose, onSuccess }) {
       const r = await window.apiFetch('/api/properties/register', {
         method: 'POST',
         body: JSON.stringify({
-          survey_number:  form.surveyNumber,
-          doc_type:       form.docType,
-          owner_name:     form.ownerName,
-          city:           form.city,
-          area_sqft:      form.area,
-          address:        form.description,
-          declared_value: form.declaredValue,
+          survey_number:   form.surveyNumber,
+          doc_type:        form.docType,
+          owner_name:      form.ownerName,
+          sub_registrar:   form.subRegistrar,
+          city:            form.city,
+          area_sqft:       form.area,
+          address:         form.description,
+          declared_value:  form.declaredValue,
         }),
       });
       const d = await r.json();
@@ -189,7 +190,15 @@ function RegisterPropertyModal({ onClose, onSuccess }) {
                        onChange={e => set('ownerName', e.target.value)}/>
               </div>
               <div>
-                <label style={{fontSize:11.5, fontWeight:600, color:'var(--ink-2)', display:'block', marginBottom:6, textTransform:'uppercase', letterSpacing:'0.06em'}}>Upload supporting document</label>
+                <label style={{fontSize:11.5, fontWeight:600, color:'var(--ink-2)', display:'block', marginBottom:6, textTransform:'uppercase', letterSpacing:'0.06em'}}>Sub-Registrar Office</label>
+                <input className="input-field" placeholder="e.g. SRO Bengaluru South" value={form.subRegistrar}
+                       onChange={e => set('subRegistrar', e.target.value)}/>
+                <div style={{fontSize:11, color:'var(--mute)', marginTop:4}}>Enter the Sub-Registrar Office where the document was originally registered.</div>
+              </div>
+              <div>
+                <label style={{fontSize:11.5, fontWeight:600, color:'var(--ink-2)', display:'block', marginBottom:6, textTransform:'uppercase', letterSpacing:'0.06em'}}>
+                  {form.docType ? `Upload your ${DOC_TYPES.find(d => d.value === form.docType)?.label}` : 'Upload supporting document'}
+                </label>
                 <label style={{display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:8,
                                padding:'24px', borderRadius:12, cursor:'pointer', transition:'background .15s',
                                background: docFile ? 'var(--leaf-soft)' : 'var(--surface)',
@@ -201,6 +210,15 @@ function RegisterPropertyModal({ onClose, onSuccess }) {
                     : <><Icon name="Upload" size={22} style={{color:'var(--mute-2)'}}/><span style={{fontSize:12.5, color:'var(--mute)'}}>Click to upload PDF, JPG or PNG (max 10 MB)</span></>
                   }
                 </label>
+                <div style={{fontSize:11.5, color:'var(--mute)', marginTop:6}}>
+                  {{
+                    'sale_deed':               'Upload the registered Sale Deed issued by the Sub-Registrar.',
+                    'inheritance':             'Upload the Succession/Inheritance Certificate issued by a competent court.',
+                    'gift_deed':               'Upload the registered Gift Deed signed by both parties.',
+                    'partition_deed':          'Upload the notarised Partition Deed agreed upon by all co-owners.',
+                    'court_decree':            'Upload the certified copy of the Court Decree / Order.',
+                  }[form.docType] || 'Select a document type above to see what to upload.'}
+                </div>
               </div>
               <button disabled={!canStep1} onClick={() => setStep(2)}
                       className="btn btn-primary w-full justify-center"
@@ -236,6 +254,39 @@ function RegisterPropertyModal({ onClose, onSuccess }) {
                        onChange={e => set('declaredValue', e.target.value)}/>
                 <div style={{fontSize:11, color:'var(--mute)', marginTop:4}}>Officer will assess the official value during site visit. This is your self-declaration.</div>
               </div>
+
+              {/* Stamp Duty Calculator */}
+              {form.declaredValue > 0 && (() => {
+                const val = parseFloat(form.declaredValue) || 0;
+                const stampDuty = Math.round(val * 0.07);
+                const regFee = Math.min(Math.round(val * 0.01), 30000);
+                const total = stampDuty + regFee;
+                const fmt = n => '₹' + n.toLocaleString('en-IN');
+                return (
+                  <div style={{borderRadius:12, border:'1px solid var(--line)', overflow:'hidden'}}>
+                    <div style={{padding:'10px 14px', background:'var(--surface)', borderBottom:'1px solid var(--line)', display:'flex', alignItems:'center', gap:6}}>
+                      <Icon name="Calculator" size={13} style={{color:'var(--mute)'}}/>
+                      <span style={{fontSize:11.5, fontWeight:700, color:'var(--ink-2)', textTransform:'uppercase', letterSpacing:'0.06em'}}>Estimated govt. charges</span>
+                    </div>
+                    <div style={{padding:'12px 14px', display:'flex', flexDirection:'column', gap:8}}>
+                      <div style={{display:'flex', justifyContent:'space-between', fontSize:13, color:'var(--ink-700)'}}>
+                        <span>Stamp duty <span style={{fontSize:11, color:'var(--mute)'}}>@ 7%</span></span>
+                        <span className="font-mono">{fmt(stampDuty)}</span>
+                      </div>
+                      <div style={{display:'flex', justifyContent:'space-between', fontSize:13, color:'var(--ink-700)'}}>
+                        <span>Registration fee <span style={{fontSize:11, color:'var(--mute)'}}>@ 1% (max ₹30,000)</span></span>
+                        <span className="font-mono">{fmt(regFee)}</span>
+                      </div>
+                      <div style={{borderTop:'1px solid var(--line)', paddingTop:8, display:'flex', justifyContent:'space-between', fontSize:13.5, fontWeight:700, color:'var(--ink-900)'}}>
+                        <span>Total payable</span>
+                        <span className="font-mono">{fmt(total)}</span>
+                      </div>
+                      <div style={{fontSize:11, color:'var(--mute)'}}>Indicative only · based on Karnataka rates · final amount confirmed by SRO.</div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div style={{padding:'14px 16px', borderRadius:12, background:'var(--amber-soft)', border:'1px solid #f5ddb0', display:'flex', gap:10, alignItems:'flex-start'}}>
                 <Icon name="Info" size={15} style={{color:'#c97a14', flexShrink:0, marginTop:1}}/>
                 <div style={{fontSize:12, color:'#7a4d0a', lineHeight:1.5}}>
@@ -389,6 +440,64 @@ function PropertyList() {
             <Icon name="ArrowUpDown" size={13}/> {sort==='recent'?'Recent':'By value'}
           </button>
         </div>
+
+        {/* Registration tracker */}
+        {(() => {
+          const pending = (props || []).filter(p => p.status === 'pending_verification' || p.status === 'field_visit');
+          if (!pending.length) return null;
+          return (
+            <div className="panel overflow-hidden">
+              <div className="px-6 pt-5 pb-3 border-b flex items-center gap-3" style={{ borderColor: 'var(--line)' }}>
+                <Icon name="ClipboardList" size={16} style={{ color: '#c97a14' }}/>
+                <div>
+                  <div className="display text-[18px] text-ink-900 leading-none">Pending registrations</div>
+                  <div className="text-[12px] text-ink-500 mt-0.5">{pending.length} property awaiting officer verification</div>
+                </div>
+              </div>
+              <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
+                {pending.map(p => {
+                  const steps = [
+                    { label: 'Submitted',   done: true },
+                    { label: 'Field Visit', done: p.status === 'field_visit' },
+                    { label: 'Approved',    done: false },
+                  ];
+                  const activeIdx = p.status === 'field_visit' ? 1 : 0;
+                  return (
+                    <div key={p.id} className="px-6 py-4 flex items-center gap-6">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-mono text-[11px] text-ink-400">{p.uid}</div>
+                        <div className="text-[13.5px] font-semibold text-ink-900 truncate">{p.address}</div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {steps.map((s, i) => (
+                          <React.Fragment key={s.label}>
+                            <div className="flex flex-col items-center gap-1">
+                              <div className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold"
+                                   style={s.done ? { background: '#22a559', color: '#fff' }
+                                        : i === activeIdx + 1 ? { background: '#c97a14', color: '#fff' }
+                                        : { background: 'var(--line)', color: 'var(--ink-3)' }}>
+                                {s.done ? <Icon name="Check" size={10}/> : i + 1}
+                              </div>
+                              <div className="text-[9px] text-ink-400 whitespace-nowrap">{s.label}</div>
+                            </div>
+                            {i < steps.length - 1 && (
+                              <div className="w-8 h-px mb-4" style={{ background: s.done ? '#22a559' : 'var(--line-2)' }}/>
+                            )}
+                          </React.Fragment>
+                        ))}
+                      </div>
+                      <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full shrink-0"
+                            style={{ background: p.status === 'field_visit' ? '#dde9fb' : 'var(--amber-soft)',
+                                     color: p.status === 'field_visit' ? '#1f4d99' : '#a85a0c' }}>
+                        {p.status === 'field_visit' ? 'Field Visit' : 'Pending Review'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {search && filtered.length === 0 && (
           <div className="text-center py-12 text-ink-500">No properties match "<strong>{search}</strong>"</div>

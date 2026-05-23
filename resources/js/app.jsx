@@ -8,6 +8,7 @@ if (import.meta.hot) import.meta.hot.decline();
 import './icon.jsx';
 import './shared.jsx';
 import './screens/Login.jsx';
+import './screens/PublicSearch.jsx';
 import './screens/CitizenDashboard.jsx';
 import './screens/PropertyList.jsx';
 import './screens/PropertyDetail.jsx';
@@ -34,6 +35,7 @@ import './screens/AdminUsers.jsx';
 import './screens/AdminTaxEngine.jsx';
 import './screens/AdminAuditLog.jsx';
 import './screens/AdminSettings.jsx';
+import './screens/AdminEscalations.jsx';
 
 import '../css/app.css';
 
@@ -141,12 +143,8 @@ function ProtectedRoute({ children, flagKey, flagLabel, portal, dashboardPath, f
     );
   }
 
-  // Maintenance mode — block citizens and officers, admins pass through
-  if (flags.maintenance_mode) {
-    let role = '';
-    try { role = JSON.parse(localStorage.getItem('tl_user') || '{}')?.role || ''; } catch {}
-    if (role !== 'admin') return <MaintenanceScreen/>;
-  }
+  // Maintenance mode — block citizens and officers; admin portal always passes through
+  if (flags.maintenance_mode && portal !== 'admin') return <MaintenanceScreen/>;
 
   // Feature flag gate
   if (flagKey && flags[flagKey] === false) {
@@ -175,11 +173,19 @@ function App() {
         cacheFlags(d);
         setFlags(d);
         setFlagsReady(true);
+        window.dispatchEvent(new CustomEvent('tl:flags-updated', { detail: d }));
       })
       .catch(() => {
         // If fetch fails, use whatever cache we have — don't lock the app forever
         setFlagsReady(true);
       });
+  }, []);
+
+  // Keep App flags state in sync when admin saves settings mid-session
+  React.useEffect(() => {
+    const handler = (e) => setFlags(f => ({ ...f, ...e.detail }));
+    window.addEventListener('tl:flags-updated', handler);
+    return () => window.removeEventListener('tl:flags-updated', handler);
   }, []);
 
   const PR = ({ children, flagKey, flagLabel, portal, dashboardPath }) => (
@@ -196,12 +202,13 @@ function App() {
   );
 
   const {
-    LoginScreen, CitizenDashboard, PropertyList, PropertyDetail, MutationForm,
+    LoginScreen, PublicSearch,
+    CitizenDashboard, PropertyList, PropertyDetail, MutationForm,
     CitizenDocuments, CitizenReceipts, CitizenDisputes, CitizenPayTaxes, CitizenMarketplace, CitizenMutationTracker,
     OfficerDashboard, OfficerMutationQueue, OfficerDisputes,
     OfficerFraudMonitor, OfficerDocumentReview, OfficerFieldVisits, OfficerPropertyRegistrations,
     AdminAnalytics, AdminAuction, AdminDashboard, AdminProperties, AdminZones,
-    AdminUsers, AdminTaxEngine, AdminAuditLog, AdminSettings,
+    AdminUsers, AdminTaxEngine, AdminAuditLog, AdminSettings, AdminEscalations,
   } = window;
 
   return (
@@ -210,6 +217,7 @@ function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/login" replace />} />
           <Route path="/login" element={<ErrorBoundary><LoginScreen /></ErrorBoundary>} />
+          <Route path="/search" element={<ErrorBoundary><PublicSearch /></ErrorBoundary>} />
 
           {/* Citizen */}
           <Route path="/citizen/dashboard"      element={<PR portal="citizen" dashboardPath="/citizen/dashboard"><ErrorBoundary><CitizenDashboard /></ErrorBoundary></PR>} />
@@ -241,6 +249,7 @@ function App() {
           <Route path="/admin/tax"              element={<PR portal="admin" dashboardPath="/admin/dashboard"><ErrorBoundary><AdminTaxEngine /></ErrorBoundary></PR>} />
           <Route path="/admin/auctions"         element={<PR portal="admin" dashboardPath="/admin/dashboard" flagKey="auction_module" flagLabel="Auction module"><ErrorBoundary><AdminAuction /></ErrorBoundary></PR>} />
           <Route path="/admin/audit"            element={<PR portal="admin" dashboardPath="/admin/dashboard"><ErrorBoundary><AdminAuditLog /></ErrorBoundary></PR>} />
+          <Route path="/admin/escalations"      element={<PR portal="admin" dashboardPath="/admin/dashboard"><ErrorBoundary><AdminEscalations /></ErrorBoundary></PR>} />
           <Route path="/admin/settings"         element={<PR portal="admin" dashboardPath="/admin/dashboard"><ErrorBoundary><AdminSettings /></ErrorBoundary></PR>} />
 
           <Route path="*" element={<Navigate to="/login" replace />} />

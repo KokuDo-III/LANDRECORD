@@ -5,13 +5,7 @@ function AdminDashboard() {
   const navigate = useNavigate();
   const { data, loading } = window.useApi('/api/admin/dashboard', null);
 
-  if (loading || !data) return (
-    <PortalFrame portal="admin" activeKey="dashboard" crumbs={['Overview','Dashboard']}>
-      <div className="px-8 py-10 grid grid-cols-4 gap-5 animate-pulse">
-        {[0,1,2,3].map(i => <div key={i} className="card h-32" style={{background:'var(--line)'}}/>)}
-      </div>
-    </PortalFrame>
-  );
+  if (loading || !data) return <div className="p-8">Loading...</div>;
 
   const quickLinks = [
     { icon:'Database',   label:'Properties', sub:'Registry & parcels',    path:'/admin/properties', color:'#2b6dd0' },

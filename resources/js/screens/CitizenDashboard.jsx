@@ -46,13 +46,7 @@ function CitizenDashboard() {
   const { toast, Toasts } = window.useToast();
   const { data, loading } = window.useApi('/api/citizen/dashboard', null);
 
-  if (loading || !data) return (
-    <PortalFrame portal="citizen" activeKey="dashboard" crumbs={['Home','Dashboard']}>
-      <div className="px-8 py-10 grid grid-cols-3 gap-5 animate-pulse">
-        {[0,1,2].map(i => <div key={i} className="card h-36" style={{background:'var(--line)'}}/>)}
-      </div>
-    </PortalFrame>
-  );
+  if (loading || !data) return <div className="p-8">Loading...</div>;
 
   const activity = data.activity || [];
   const quick = [

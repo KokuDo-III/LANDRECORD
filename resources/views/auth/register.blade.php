@@ -21,13 +21,15 @@
 
       <div style="margin-bottom:18px;">
         <label style="font-size:11px;font-weight:700;color:var(--mute);letter-spacing:2px;text-transform:uppercase;">Full name</label>
-        <input type="text" name="name" value="{{ old('name') }}" required placeholder="Aarav Mehta"
+        <input type="text" name="name" value="{{ old('name') }}" required placeholder="Your full name"
+               pattern="[a-zA-Z\s'\-\.]+" title="Name must contain only letters — no numbers allowed."
                style="width:100%;margin-top:8px;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);font-size:14px;color:var(--ink);outline:none;box-sizing:border-box;">
       </div>
 
       <div style="margin-bottom:18px;">
         <label style="font-size:11px;font-weight:700;color:var(--mute);letter-spacing:2px;text-transform:uppercase;">Email</label>
-        <input type="email" name="email" value="{{ old('email') }}" required placeholder="you@example.com"
+        <input type="text" name="email" value="{{ old('email') }}" required placeholder="you@example.com"
+               pattern="[^\d]+@[^\d]+\.[^\d]{2,}" title="Email must be valid and must not contain numbers."
                style="width:100%;margin-top:8px;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);font-size:14px;color:var(--ink);outline:none;box-sizing:border-box;">
       </div>
 
@@ -37,10 +39,17 @@
                style="width:100%;margin-top:8px;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);font-size:14px;color:var(--ink);outline:none;box-sizing:border-box;">
       </div>
 
-      <div style="margin-bottom:28px;">
+      <div style="margin-bottom:18px;">
         <label style="font-size:11px;font-weight:700;color:var(--mute);letter-spacing:2px;text-transform:uppercase;">Confirm password</label>
         <input type="password" name="password_confirmation" required placeholder="Repeat password"
                style="width:100%;margin-top:8px;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);font-size:14px;color:var(--ink);outline:none;box-sizing:border-box;">
+      </div>
+
+      <div style="margin-bottom:28px;">
+        <label style="font-size:11px;font-weight:700;color:var(--mute);letter-spacing:2px;text-transform:uppercase;">Department ID / Invite code <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional)</span></label>
+        <input type="text" name="invite_code" value="{{ old('invite_code') }}" placeholder="e.g. TLEDGR-OFFICER-2026"
+               style="width:100%;margin-top:8px;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);font-size:14px;color:var(--ink);outline:none;box-sizing:border-box;">
+        <p style="font-size:11.5px;color:var(--mute);margin-top:6px;">Government staff enter your department invite code to register as an officer.</p>
       </div>
 
       <button type="submit"

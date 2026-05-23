@@ -15,13 +15,7 @@ function CitizenDocuments() {
   const [search, setSearch] = React.useState('');
   const { toast, Toasts } = window.useToast();
 
-  if (loading || !data) return (
-    <PortalFrame portal="citizen" activeKey="documents" crumbs={['Citizen', 'Documents']}>
-      <div className="px-8 py-10 space-y-4 animate-pulse">
-        {[0,1,2,3].map(i => <div key={i} className="card h-16" style={{background:'var(--line)'}}/>)}
-      </div>
-    </PortalFrame>
-  );
+  if (loading || !data) return <div className="p-8">Loading...</div>;
 
   const { documents } = data;
 

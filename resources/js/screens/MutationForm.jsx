@@ -31,7 +31,6 @@ function StepIndicator({ steps, current }) {
 const PAGE_SIZE = 3;
 
 function MutationForm() {
-  const navigate = window.useNavigateFn ? window.useNavigateFn() : null;
   const { data: props, loading } = window.useApi("/api/properties", []);
   const [step, setStep] = React.useState(0);
   const [selectedId, setSelectedId] = React.useState(null);
@@ -42,35 +41,44 @@ function MutationForm() {
   const [submitted, setSubmitted] = React.useState(false);
   const [propSearch, setPropSearch] = React.useState('');
   const [propPage, setPropPage] = React.useState(0);
-  const [files, setFiles] = React.useState([]);
-  const [dragging, setDragging] = React.useState(false);
-  const fileInputRef = React.useRef(null);
+  const [docFiles, setDocFiles] = React.useState({});
   const steps = ['Select property', 'Upload documents', 'Review & submit'];
 
-  if (loading) return <div className="p-8">Loading...</div>;
+  if (loading) return <div className="p-8 text-ink-500">Loading…</div>;
 
   const selectedProp = (props || []).find(p => p.id === selectedId);
 
+  const REQUIRED_DOCS = ['Sale Deed', 'Encumbrance Certificate', 'Buyer Aadhaar (masked)', 'No Objection Certificate'];
+
+  const setDocFile = (idx, file) => setDocFiles(prev => ({ ...prev, [idx]: file }));
+  const removeDocFile = (idx) => setDocFiles(prev => { const n = {...prev}; delete n[idx]; return n; });
+  const allFiles = Object.values(docFiles).filter(Boolean);
+
   const handleSubmit = async () => {
     if (!selectedId) { setSubmitError('Please select a property.'); return; }
+    if (!toEmail.trim()) { setSubmitError('Please enter the transferee email.'); return; }
     setSubmitting(true);
     setSubmitError('');
     try {
       const r = await window.apiFetch('/api/mutations', {
         method: 'POST',
-        body: JSON.stringify({ property_id: selectedId, to_user_email: toEmail || 'officer@test.com', reason }),
+        body: JSON.stringify({ property_id: selectedId, to_user_email: toEmail, reason }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.message || 'Submission failed');
 
       const mutationId = d.mutation?.id;
-      if (mutationId && files.length > 0) {
-        for (const f of files) {
+      if (mutationId && allFiles.length > 0) {
+        for (const f of allFiles) {
           const fd = new FormData();
           fd.append('file', f.file);
           fd.append('name', f.name);
-          fd.append('type', 'Deed');
-          await window.apiFetchFormData(`/api/mutations/${mutationId}/documents`, fd);
+          fd.append('type', f.docType || 'Deed');
+          const uploadRes = await window.apiFetchFormData(`/api/mutations/${mutationId}/documents`, fd);
+          if (!uploadRes.ok) {
+            const err = await uploadRes.json().catch(() => ({}));
+            throw new Error(err.message || `Failed to upload ${f.name}`);
+          }
         }
       }
 
@@ -81,23 +89,6 @@ function MutationForm() {
       setSubmitting(false);
     }
   };
-
-  const REQUIRED_DOCS = ['Sale Deed', 'Encumbrance Certificate', 'Buyer Aadhaar (masked)', 'No Objection Certificate'];
-
-  const addFiles = (newFiles) => {
-    const items = Array.from(newFiles).map(f => ({
-      name: f.name,
-      size: f.size > 1024*1024 ? (f.size/1024/1024).toFixed(1)+' MB' : Math.round(f.size/1024)+' KB',
-      status: 'uploaded',
-      file: f,
-    }));
-    setFiles(prev => {
-      const names = new Set(prev.map(f => f.name));
-      return [...prev, ...items.filter(f => !names.has(f.name))].slice(0, 12);
-    });
-  };
-
-  const removeFile = (name) => setFiles(prev => prev.filter(f => f.name !== name));
 
   if (submitted) return (
     <PortalFrame portal="citizen" activeKey="mutations" crumbs={['Home','Mutations','Submitted']}>
@@ -225,36 +216,38 @@ function MutationForm() {
                 <div className="mt-6 grid grid-cols-2 gap-4">
                   {REQUIRED_DOCS.map((doc, idx) => {
                     const inputId = `doc-input-${idx}`;
-                    const uploaded = files.find(f => {
-                      const keys = doc.toLowerCase().replace(/[^a-z\s]/g,'').split(' ').filter(w => w.length > 2);
-                      return keys.every(k => f.name.toLowerCase().includes(k));
-                    });
+                    const uploaded = docFiles[idx] || null;
                     const icons = ['FileText','FileSearch','User','FileCheck'];
                     const hints = [
-                      'Registered sale deed · PDF',
-                      'EC from Sub-Registrar · PDF',
-                      'Aadhaar with last 4 digits · PDF/JPG',
-                      'NOC from co-owners · PDF',
+                      'Registered sale deed · PDF/JPG/PNG',
+                      'EC from Sub-Registrar · PDF/JPG/PNG',
+                      'Aadhaar with last 4 digits · PDF/JPG/PNG',
+                      'NOC from co-owners · PDF/JPG/PNG',
                     ];
                     return (
                       <div key={doc}>
                         <input id={inputId} type="file" accept=".pdf,.jpg,.jpeg,.png" style={{display:'none'}}
-                               onChange={e => { if(e.target.files[0]) addFiles(e.target.files); e.target.value=''; }}/>
+                               onChange={e => {
+                                 const f = e.target.files[0];
+                                 if (f) setDocFile(idx, {
+                                   file: f,
+                                   name: f.name,
+                                   size: f.size > 1024*1024 ? (f.size/1024/1024).toFixed(1)+' MB' : Math.round(f.size/1024)+' KB',
+                                   docType: doc,
+                                 });
+                                 e.target.value = '';
+                               }}/>
                         <label htmlFor={inputId} className="block cursor-pointer group">
                           <div className="rounded-2xl p-5 flex flex-col gap-3 transition-all"
-                               style={{
-                                 border: uploaded ? '1.5px solid #22a559' : '1.5px dashed var(--line-2)',
-                                 background: uploaded ? 'var(--leaf-50)' : 'var(--surface-warm)',
-                               }}
-                               onMouseEnter={e => { if(!uploaded) e.currentTarget.style.background='#d8d2bd'; }}
-                               onMouseLeave={e => { if(!uploaded) e.currentTarget.style.background='var(--surface-warm)'; }}>
+                               style={{ border: uploaded ? '1.5px solid #22a559' : '1.5px dashed var(--line-2)',
+                                        background: uploaded ? 'var(--leaf-50)' : 'var(--surface-warm)' }}>
                             <div className="flex items-start justify-between">
                               <div className="w-10 h-10 rounded-xl flex items-center justify-center"
                                    style={{background: uploaded ? '#22a559' : 'var(--bg-2)', color: uploaded ? '#fff' : 'var(--mute)'}}>
                                 <Icon name={uploaded ? 'CheckCircle2' : icons[idx]} size={18}/>
                               </div>
                               {uploaded && (
-                                <button onClick={e => { e.preventDefault(); removeFile(uploaded.name); }}
+                                <button onClick={e => { e.preventDefault(); removeDocFile(idx); }}
                                         className="text-ink-400 hover:text-rose-600 p-1 transition-colors" title="Remove">
                                   <Icon name="X" size={13}/>
                                 </button>
@@ -272,7 +265,7 @@ function MutationForm() {
                               </div>
                             ) : (
                               <div className="flex items-center gap-1.5 text-[12px] text-ink-500">
-                                <Icon name="UploadCloud" size={13}/> Click to upload
+                                <Icon name="UploadCloud" size={13}/> Click to upload any photo or PDF
                               </div>
                             )}
                           </div>
@@ -286,23 +279,20 @@ function MutationForm() {
                 <div className="mt-5 flex items-center gap-3 p-3 rounded-xl"
                      style={{background:'var(--surface)', border:'1px solid var(--line)'}}>
                   {(() => {
-                    const uploaded = REQUIRED_DOCS.filter(doc => {
-                      const keys = doc.toLowerCase().replace(/[^a-z\s]/g,'').split(' ').filter(w=>w.length>2);
-                      return files.some(f => keys.every(k => f.name.toLowerCase().includes(k)));
-                    }).length;
-                    const pct = Math.round((uploaded / REQUIRED_DOCS.length) * 100);
+                    const uploadedCount = Object.keys(docFiles).length;
+                    const pct = Math.round((uploadedCount / REQUIRED_DOCS.length) * 100);
                     return (
                       <>
                         <div className="flex-1">
                           <div className="flex items-center justify-between text-[12.5px] mb-1.5">
-                            <span className="text-ink-700 font-medium">{uploaded} of {REQUIRED_DOCS.length} documents uploaded</span>
+                            <span className="text-ink-700 font-medium">{uploadedCount} of {REQUIRED_DOCS.length} documents uploaded</span>
                             <span className="font-mono text-ink-900">{pct}%</span>
                           </div>
                           <div className="h-1.5 rounded-full overflow-hidden" style={{background:'var(--line)'}}>
                             <div className="h-full rounded-full transition-all" style={{width:`${pct}%`, background:'#22a559'}}/>
                           </div>
                         </div>
-                        {uploaded === REQUIRED_DOCS.length && (
+                        {uploadedCount === REQUIRED_DOCS.length && (
                           <div className="shrink-0 flex items-center gap-1.5 text-[12px] font-semibold" style={{color:'#22a559'}}>
                             <Icon name="CheckCircle2" size={14}/> Ready
                           </div>
@@ -347,15 +337,15 @@ function MutationForm() {
 
                 <div className="mt-5 p-4 rounded-2xl" style={{background:'var(--surface-warm)', border:'1px solid var(--line)'}}>
                   <div className="text-[10.5px] text-ink-500 uppercase tracking-wider mb-2">
-                    Documents attached · {files.length}
+                    Documents attached · {allFiles.length}
                   </div>
-                  {files.length === 0 ? (
+                  {allFiles.length === 0 ? (
                     <div className="text-[12.5px] text-amber-600 flex items-center gap-2">
                       <Icon name="AlertCircle" size={13}/> No documents uploaded — go back to Step 2 to attach files.
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 gap-2">
-                      {files.map((f,i)=>(
+                      {allFiles.map((f,i)=>(
                         <div key={i} className="flex items-center gap-2 text-[12.5px] text-ink-700">
                           <Icon name="FileCheck" size={13} style={{color:'#22a559', flexShrink:0}}/>{f.name}
                         </div>
@@ -379,10 +369,18 @@ function MutationForm() {
               </button>
               <div className="text-[11.5px] text-ink-500">Step <span className="text-ink-900 font-mono">{step+1}</span> of {steps.length}</div>
               {step < steps.length-1 ? (
-                <button onClick={()=>setStep(step+1)} className="btn btn-primary"
-                        disabled={step===0 && !selectedId} style={step===0&&!selectedId?{opacity:.45}:{}}>
-                  Continue <Icon name="ArrowRight" size={14}/>
-                </button>
+                <>
+                  {step === 1 && Object.keys(docFiles).length < REQUIRED_DOCS.length && (
+                    <span className="text-[12px] text-rose-600 flex items-center gap-1">
+                      <Icon name="AlertCircle" size={13}/> Upload all {REQUIRED_DOCS.length} documents to continue
+                    </span>
+                  )}
+                  <button onClick={()=>setStep(step+1)} className="btn btn-primary"
+                          disabled={(step===0 && !selectedId) || (step===1 && Object.keys(docFiles).length < REQUIRED_DOCS.length)}
+                          style={(step===0&&!selectedId)||(step===1&&Object.keys(docFiles).length<REQUIRED_DOCS.length)?{opacity:.45, pointerEvents:'none'}:{}}>
+                    Continue <Icon name="ArrowRight" size={14}/>
+                  </button>
+                </>
               ) : (
                 <>
                   {submitError && <span className="text-[12px] text-rose-600">{submitError}</span>}

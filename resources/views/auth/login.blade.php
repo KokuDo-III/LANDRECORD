@@ -22,7 +22,7 @@
 
       <div style="margin-bottom:18px;">
         <label style="font-size:11px;font-weight:700;color:var(--mute);letter-spacing:2px;text-transform:uppercase;">Email</label>
-        <input type="email" name="email" value="{{ old('email','citizen@test.com') }}" required
+        <input type="email" name="email" value="{{ old('email') }}" placeholder="Enter your email" required
                style="width:100%;margin-top:8px;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);font-size:14px;color:var(--ink);outline:none;box-sizing:border-box;">
       </div>
 
@@ -31,7 +31,7 @@
           <label style="font-size:11px;font-weight:700;color:var(--mute);letter-spacing:2px;text-transform:uppercase;">Password</label>
           <a href="#" style="font-size:12px;color:var(--mute);text-decoration:underline;">Forgot?</a>
         </div>
-        <input type="password" name="password" value="password" required
+        <input type="password" placeholder="Enter your password" name="password" required
                style="width:100%;margin-top:8px;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);font-size:14px;color:var(--ink);outline:none;box-sizing:border-box;">
       </div>
 
@@ -50,6 +50,9 @@
 
     <p style="text-align:center;font-size:13px;color:var(--mute);margin-top:20px;">
       No account? <a href="/register" style="color:var(--ink);font-weight:600;text-decoration:none;">Register here</a>
+    </p>
+    <p style="text-align:center;font-size:13px;color:var(--mute);margin-top:10px;">
+      <a href="/search" style="color:var(--ink);font-weight:600;text-decoration:none;">Search public property records →</a>
     </p>
 
   </div>

@@ -8,13 +8,7 @@ function AdminAnalytics() {
   const [fraudSearch, setFraudSearch] = React.useState('');
   const { data, loading } = window.useApi(`/api/admin/analytics?period=${period}`, null);
 
-  if (loading || !data || !data.kpis || data.kpis.length < 3) return (
-    <PortalFrame portal="admin" activeKey="analytics" crumbs={['Overview','Deep Analytics']}>
-      <div className="px-8 py-10 grid grid-cols-4 gap-5 animate-pulse">
-        {[0,1,2,3].map(i => <div key={i} className="card h-40" style={{background:'var(--line)'}}/>)}
-      </div>
-    </PortalFrame>
-  );
+  if (loading || !data || !data.kpis || data.kpis.length < 3) return <div className="p-8">Loading...</div>;
 
   const fraud = (data.fraudFlags || []).filter(f =>
     !fraudSearch || f.uid?.toLowerCase().includes(fraudSearch.toLowerCase()) || f.rule?.toLowerCase().includes(fraudSearch.toLowerCase())

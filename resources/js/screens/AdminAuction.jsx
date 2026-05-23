@@ -1,13 +1,11 @@
 import React from 'react';
 
 const DEFAULT_FORM = {
-  property:  '',
-  date:      '',
-  duration:  '48 hours',
-  reserve:   '',
-  startBid:  '',
-  increment: '₹25,000',
-  notify:    true,
+  property_id: '',
+  date:        '',
+  reserve:     '',
+  startBid:    '',
+  notify:      true,
 };
 
 function AdminAuction() {
@@ -21,6 +19,7 @@ function AdminAuction() {
   const [form, setForm]             = React.useState(DEFAULT_FORM);
   const [errors, setErrors]         = React.useState({});
   const [submitting, setSubmitting] = React.useState(false);
+  const [properties, setProperties] = React.useState([]);
 
   const setField = (k, v) => {
     setForm(p => ({ ...p, [k]: v }));
@@ -35,6 +34,10 @@ function AdminAuction() {
     setForm(DEFAULT_FORM);
     setErrors({});
     setModal(true);
+    window.apiFetch('/api/admin/properties')
+      .then(r => r.json())
+      .then(d => setProperties(d.properties || []))
+      .catch(() => {});
   };
 
   const handleCancel = () => {
@@ -43,20 +46,40 @@ function AdminAuction() {
     setModal(false);
   };
 
+  const selectedProperty = properties.find(p => String(p.id) === String(form.property_id)) || null;
+
   const handleCreate = async () => {
     const errs = {};
-    if (!form.property.trim())  errs.property  = 'Select a property';
-    if (!form.date.trim())      errs.date      = 'Required';
-    if (!form.duration.trim())  errs.duration  = 'Required';
-    if (!form.reserve.trim())   errs.reserve   = 'Required';
-    if (!form.startBid.trim())  errs.startBid  = 'Required';
+    if (!form.property_id) errs.property_id = 'Select a property';
+    if (!form.date.trim()) errs.date        = 'Required';
+    if (!form.reserve.trim()) errs.reserve  = 'Required';
+    if (!form.startBid.trim()) errs.startBid = 'Required';
     if (Object.keys(errs).length) { setErrors(errs); return; }
 
     setSubmitting(true);
-    await new Promise(r => setTimeout(r, 900));
+    try {
+      const r = await window.apiFetch('/api/admin/auctions', {
+        method: 'POST',
+        body: JSON.stringify({
+          property_id:    form.property_id,
+          scheduled_date: form.date,
+          reserve_price:  form.reserve,
+          start_bid:      form.startBid,
+          notify:         form.notify,
+        }),
+      });
+      const d = await r.json();
+      if (d.success) {
+        setModal(false);
+        toast(`Auction scheduled — ${selectedProperty?.uid || ''} queued for ${form.date}`, 'success');
+        setTimeout(() => window.location.reload(), 1200);
+      } else {
+        toast(d.message || 'Failed to schedule auction', 'error');
+      }
+    } catch {
+      toast('Network error — please retry', 'error');
+    }
     setSubmitting(false);
-    setModal(false);
-    toast(`Auction scheduled — ${form.property.split('—')[0].trim()} goes live in 24h`);
   };
 
   if (loading || !data) return <div className="p-8">Loading...</div>;
@@ -236,45 +259,43 @@ function AdminAuction() {
               <div>
                 <label className="text-[12px] font-medium text-ink-700">Defaulted property</label>
                 <div className="relative mt-1.5">
-                  <input className={`input-field pl-10 pr-9 ${errors.property ? 'border-red-400' : ''}`}
-                         value={form.property} onChange={e => setField('property', e.target.value)}/>
+                  <select className={`input-field pl-10 ${errors.property_id ? 'border-red-400' : ''}`}
+                          value={form.property_id} onChange={e => setField('property_id', e.target.value)}>
+                    <option value="">Select a property…</option>
+                    {properties.map(p => (
+                      <option key={p.id} value={p.id}>{p.uid} — {p.address} ({p.owner})</option>
+                    ))}
+                  </select>
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-500"><Icon name="Home" size={14}/></span>
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-500"><Icon name="ChevronDown" size={14}/></span>
                 </div>
-                {errors.property && <p className="text-[11px] text-red-500 mt-1">{errors.property}</p>}
+                {errors.property_id && <p className="text-[11px] text-red-500 mt-1">{errors.property_id}</p>}
               </div>
 
-              <div className="p-3 rounded-xl flex items-start gap-2.5" style={{background:'var(--red-soft)'}}>
-                <Icon name="AlertCircle" size={14} className="mt-0.5" style={{color:'#b53224'}}/>
-                <div className="text-[12px] text-ink-900 leading-relaxed">Outstanding tax: <span className="font-mono font-semibold">₹2,84,000</span> overdue by 187 days. Property has been suspended.</div>
-              </div>
+              {selectedProperty && (
+                <div className="p-3 rounded-xl flex items-start gap-2.5" style={{background:'var(--red-soft)'}}>
+                  <Icon name="AlertCircle" size={14} className="mt-0.5" style={{color:'#b53224'}}/>
+                  <div className="text-[12px] text-ink-900 leading-relaxed">
+                    <strong>{selectedProperty.uid}</strong> · Owner: {selectedProperty.owner} · Est. value: {selectedProperty.value}
+                  </div>
+                </div>
+              )}
 
-              {/* Date + Duration */}
+              {/* Date + Reserve + Starting bid */}
               <div className="grid grid-cols-2 gap-3">
-                <div>
+                <div className="col-span-2">
                   <label className="text-[12px] font-medium text-ink-700">Auction date</label>
                   <div className="relative mt-1.5">
-                    <input className={`input-field pl-9 ${errors.date ? 'border-red-400' : ''}`}
+                    <input type="date" className={`input-field pl-9 ${errors.date ? 'border-red-400' : ''}`}
                            value={form.date} onChange={e => setField('date', e.target.value)}/>
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-500"><Icon name="Calendar" size={14}/></span>
                   </div>
                   {errors.date && <p className="text-[11px] text-red-500 mt-1">{errors.date}</p>}
                 </div>
                 <div>
-                  <label className="text-[12px] font-medium text-ink-700">Duration</label>
-                  <div className="relative mt-1.5">
-                    <input className={`input-field pl-9 ${errors.duration ? 'border-red-400' : ''}`}
-                           value={form.duration} onChange={e => setField('duration', e.target.value)}/>
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-500"><Icon name="Clock" size={14}/></span>
-                  </div>
-                  {errors.duration && <p className="text-[11px] text-red-500 mt-1">{errors.duration}</p>}
-                </div>
-
-                {/* Reserve + Starting bid */}
-                <div>
                   <label className="text-[12px] font-medium text-ink-700">Reserve price</label>
                   <div className="relative mt-1.5">
                     <input className={`input-field pl-8 font-mono ${errors.reserve ? 'border-red-400' : ''}`}
+                           placeholder="e.g. 5000000"
                            value={form.reserve} onChange={e => setField('reserve', e.target.value)}/>
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-500 font-mono text-[13px]">₹</span>
                   </div>
@@ -284,26 +305,11 @@ function AdminAuction() {
                   <label className="text-[12px] font-medium text-ink-700">Starting bid</label>
                   <div className="relative mt-1.5">
                     <input className={`input-field pl-8 font-mono ${errors.startBid ? 'border-red-400' : ''}`}
+                           placeholder="e.g. 1000000"
                            value={form.startBid} onChange={e => setField('startBid', e.target.value)}/>
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-500 font-mono text-[13px]">₹</span>
                   </div>
                   {errors.startBid && <p className="text-[11px] text-red-500 mt-1">{errors.startBid}</p>}
-                </div>
-              </div>
-
-              {/* Bid increment */}
-              <div>
-                <label className="text-[12px] font-medium text-ink-700">Bid increment</label>
-                <div className="flex gap-2 mt-1.5">
-                  {['₹10,000','₹25,000','₹50,000','₹1,00,000'].map(v => (
-                    <button key={v} onClick={() => setField('increment', v)}
-                            className="flex-1 py-2 rounded-full text-[12.5px] font-mono transition-colors"
-                            style={form.increment === v
-                              ? {background:'var(--ink)', color:'#fbf9f0', border:'1px solid var(--ink)'}
-                              : {background:'var(--surface)', color:'var(--ink-2)', border:'1px solid var(--line-2)'}}>
-                      {v}
-                    </button>
-                  ))}
                 </div>
               </div>
 
@@ -317,7 +323,7 @@ function AdminAuction() {
 
             {/* Footer */}
             <div className="px-6 py-4 border-t flex justify-between items-center" style={{borderColor:'var(--line)', background:'var(--surface-warm)'}}>
-              <div className="text-[11.5px] text-ink-500">Listing fee: <span className="font-mono text-ink-900">₹2,500</span></div>
+              <div className="text-[11.5px] text-ink-500">Auction will be publicly listed on the citizen portal</div>
               <div className="flex gap-2.5">
                 <button onClick={handleCancel} className="btn" disabled={submitting}>Cancel</button>
                 <button onClick={handleCreate} disabled={submitting} className="btn btn-primary"

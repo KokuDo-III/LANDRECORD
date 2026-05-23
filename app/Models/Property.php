@@ -9,6 +9,7 @@ class Property extends Model
 {
     use HasFactory;
     protected $guarded = [];
+    protected $casts   = ['for_sale' => 'boolean'];
 
     public function user()       { return $this->belongsTo(User::class); }
     public function taxPayments(){ return $this->hasMany(TaxPayment::class); }

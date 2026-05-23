@@ -42,42 +42,6 @@
   </div>
 </section>
 
-{{-- Features --}}
-<section class="max-w-6xl mx-auto px-6 py-20">
-  <div class="text-center mb-14">
-    <h2 style="font-family:'Instrument Serif',serif;font-size:44px;letter-spacing:-1px;color:var(--ink);">
-      Built for every stakeholder
-    </h2>
-    <p style="font-size:15px;color:var(--mute);margin-top:10px;">Three portals. One unified registry.</p>
-  </div>
-
-  <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-    @foreach([
-      ['#22a559','Home','Citizen Portal','View your properties, file mutations, pay taxes, raise disputes, and download documents — all in one place.'],
-      ['#2b6dd0','Shield','Officer Portal','Manage mutation queues, verify documents, conduct field inspections, and monitor fraud signals in real time.'],
-      ['#c97a14','Settings','Admin Portal','System-wide analytics, zone management, user governance, tax engine, auction scheduling, and feature flag control.'],
-    ] as [$color,$icon,$title,$desc])
-      <div style="border:1.5px solid var(--line);border-radius:20px;padding:28px;background:var(--surface);">
-        <div style="width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:{{ $color }}18;margin-bottom:16px;">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="{{ $color }}" stroke-width="1.8" stroke-linecap="round">
-            @if($icon==='Home')
-              <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9,22 9,12 15,12 15,22"/>
-            @elseif($icon==='Shield')
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-            @else
-              <circle cx="12" cy="12" r="3"/><path d="M19.07 4.93A10 10 0 0 0 4.93 19.07"/>
-            @endif
-          </svg>
-        </div>
-        <h3 style="font-size:17px;font-weight:700;color:var(--ink);margin-bottom:8px;">{{ $title }}</h3>
-        <p style="font-size:13.5px;color:var(--mute);line-height:1.65;">{{ $desc }}</p>
-        <a href="/login" style="display:inline-flex;align-items:center;gap:6px;margin-top:18px;font-size:13px;font-weight:600;color:{{ $color }};text-decoration:none;">
-          Access portal →
-        </a>
-      </div>
-    @endforeach
-  </div>
-</section>
 
 {{-- Tech stack --}}
 <section style="background:var(--surface);border-top:1px solid var(--line);border-bottom:1px solid var(--line);">

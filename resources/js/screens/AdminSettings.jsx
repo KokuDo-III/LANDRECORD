@@ -1,6 +1,127 @@
 import React from 'react';
 if (import.meta.hot) import.meta.hot.decline();
 
+function InviteCodes({ toast }) {
+  const [invites, setInvites]   = React.useState([]);
+  const [role, setRole]         = React.useState('officer');
+  const [generating, setGen]    = React.useState(false);
+  const [newCode, setNewCode]   = React.useState(null);
+
+  const load = () => {
+    window.apiFetch('/api/admin/invites').then(r => r.json()).then(d => setInvites(d.invites || []));
+  };
+
+  React.useEffect(() => { load(); }, []);
+
+  const generate = async () => {
+    setGen(true);
+    setNewCode(null);
+    try {
+      const r = await window.apiFetch('/api/admin/invites', { method: 'POST', body: JSON.stringify({ role }) });
+      const d = await r.json();
+      setNewCode(d.code);
+      toast(`Invite code generated for ${d.role}`);
+      load();
+    } catch { toast('Failed to generate code', 'error'); }
+    finally { setGen(false); }
+  };
+
+  const revoke = async (id) => {
+    await window.apiFetch(`/api/admin/invites/${id}`, { method: 'DELETE' });
+    toast('Invite revoked');
+    load();
+  };
+
+  const copy = (code) => {
+    navigator.clipboard?.writeText(code);
+    toast('Code copied to clipboard');
+  };
+
+  return (
+    <div className="panel overflow-hidden">
+      <div className="px-6 pt-5 pb-4 border-b" style={{borderColor:'var(--line)'}}>
+        <h3 className="display text-[20px] text-ink-900 leading-none">Invite codes</h3>
+        <div className="text-[12.5px] text-ink-500 mt-1">Generate single-use hashed codes to onboard officers and admins.</div>
+      </div>
+
+      <div className="p-6 space-y-4">
+        {/* Generator */}
+        <div className="flex items-center gap-3">
+          <select value={role} onChange={e => setRole(e.target.value)} className="input-field text-[13px]" style={{width:160}}>
+            <option value="officer">Officer</option>
+            <option value="admin">Admin</option>
+          </select>
+          <button onClick={generate} disabled={generating} className="btn btn-primary">
+            <Icon name="KeyRound" size={14}/> {generating ? 'Generating…' : 'Generate code'}
+          </button>
+        </div>
+
+        {/* Newly generated code — shown once */}
+        {newCode && (
+          <div className="flex items-center gap-3 p-4 rounded-xl" style={{background:'var(--leaf-soft)', border:'1.5px solid #22a559'}}>
+            <Icon name="KeyRound" size={16} style={{color:'#22a559', flexShrink:0}}/>
+            <div className="flex-1">
+              <div className="text-[11px] text-ink-500 uppercase tracking-wider mb-1">Share this code once — it won't be shown again</div>
+              <div className="font-mono text-[15px] font-bold text-ink-900">{newCode}</div>
+            </div>
+            <button onClick={() => copy(newCode)} className="btn">
+              <Icon name="Copy" size={13}/> Copy
+            </button>
+          </div>
+        )}
+
+        {/* Existing codes */}
+        {invites.length > 0 && (
+          <table className="tl-table">
+            <thead>
+              <tr>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Used by</th>
+                <th>Created</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {invites.map(inv => (
+                <tr key={inv.id}>
+                  <td><span className="font-mono text-[12px]">{inv.role}</span></td>
+                  <td>
+                    <span className="inline-flex items-center gap-1.5 text-[12px] font-medium px-2 py-0.5 rounded-full"
+                          style={inv.used ? {background:'var(--line)', color:'var(--mute)'} : {background:'var(--leaf-soft)', color:'#22a559'}}>
+                      <span className="w-1.5 h-1.5 rounded-full" style={{background: inv.used ? 'var(--mute)' : '#22a559'}}/>
+                      {inv.used ? 'Used' : 'Active'}
+                    </span>
+                  </td>
+                  <td>
+                    {inv.used_by_name
+                      ? <div>
+                          <div className="text-[13px] font-medium text-ink-900">{inv.used_by_name}</div>
+                          <div className="text-[11.5px] text-ink-500">{inv.used_by_email}</div>
+                        </div>
+                      : <span className="text-[12.5px] text-ink-400">—</span>
+                    }
+                  </td>
+                  <td className="text-[12.5px] text-ink-500">{inv.created_at}</td>
+                  <td className="text-right">
+                    {!inv.used && (
+                      <button onClick={() => revoke(inv.id)} className="text-[12px] text-rose-600 hover:underline">Revoke</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+
+        {invites.length === 0 && !newCode && (
+          <div className="text-[13px] text-ink-400 py-2">No invite codes generated yet.</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function AdminSettings() {
   const { toast, Toasts } = window.useToast();
   const [flags, setFlags]   = React.useState(null);
@@ -77,6 +198,7 @@ function AdminSettings() {
       setDirty({});
       // Bust the frontend flag cache so every other tab/window picks up the change on next load
       try { localStorage.setItem('tl_flags', JSON.stringify(d.flags)); } catch {}
+      window.dispatchEvent(new CustomEvent('tl:flags-updated', { detail: d.flags }));
       toast('Settings saved and enforced platform-wide');
     } catch {
       toast('Failed to save settings');
@@ -86,6 +208,14 @@ function AdminSettings() {
   };
 
   const hasDirty = Object.keys(dirty).length > 0;
+
+  const [sysInfo, setSysInfo] = React.useState(null);
+  React.useEffect(() => {
+    window.apiFetch('/api/admin/system-info')
+      .then(r => r.json())
+      .then(d => setSysInfo(d))
+      .catch(() => {});
+  }, []);
 
   if (loading) return (
     <PortalFrame portal="admin" activeKey="settings" crumbs={['System', 'Settings']}>
@@ -192,22 +322,25 @@ function AdminSettings() {
           </div>
         )}
 
+        {/* Invite Codes */}
+        <InviteCodes toast={toast}/>
+
         {/* System info */}
         <div className="panel p-6">
           <h3 className="display text-[20px] text-ink-900 mb-1">System information</h3>
           <div className="text-[12px] text-ink-500 mb-5">Platform version and environment details.</div>
           <div className="grid grid-cols-2 gap-x-8">
             {[
-              { l:'Platform',    v:'TerraLedger v2.4' },
-              { l:'Environment', v:'Production' },
-              { l:'Database',    v:'SQLite 3' },
-              { l:'PHP',         v:'8.5' },
-              { l:'Laravel',     v:'13.9' },
-              { l:'Last backup', v:'Today at 02:00' },
+              { l:'Platform',    v: sysInfo?.platform },
+              { l:'Environment', v: sysInfo?.environment },
+              { l:'Database',    v: sysInfo?.database },
+              { l:'PHP',         v: sysInfo?.php },
+              { l:'Laravel',     v: sysInfo?.laravel },
+              { l:'Last backup', v: sysInfo?.last_backup },
             ].map(s => (
               <div key={s.l} className="flex justify-between items-center py-2.5 border-b text-[13px]" style={{borderColor:'var(--line)'}}>
                 <span className="text-ink-500">{s.l}</span>
-                <span className="font-mono font-medium text-ink-900">{s.v}</span>
+                <span className="font-mono font-medium text-ink-900">{s.v ?? '—'}</span>
               </div>
             ))}
           </div>

@@ -1,19 +1,93 @@
 import React from 'react';
 if (import.meta.hot) import.meta.hot.decline();
 
+function printReceipt(p, fmt) {
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>Receipt ${p.receipt_number}</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Inter',sans-serif; background:#f4f1e6; display:flex; justify-content:center; padding:40px 20px; }
+  .receipt { background:#fff; width:520px; border-radius:16px; overflow:hidden; box-shadow:0 4px 24px rgba(0,0,0,0.10); }
+  .header { background:#0e1812; padding:28px 32px; }
+  .header h1 { color:#fbf9f0; font-size:22px; font-weight:700; letter-spacing:-0.5px; }
+  .header p { color:rgba(251,249,240,0.55); font-size:12px; margin-top:4px; }
+  .badge { display:inline-flex; align-items:center; gap:6px; background:#22a559; color:#fff; border-radius:999px; padding:4px 12px; font-size:11px; font-weight:700; margin-top:14px; }
+  .body { padding:28px 32px; }
+  .receipt-no { font-family:monospace; font-size:13px; color:#5a665b; margin-bottom:20px; }
+  .row { display:flex; justify-content:space-between; align-items:flex-start; padding:12px 0; border-bottom:1px solid #ede9dc; }
+  .row:last-child { border-bottom:none; }
+  .row .label { font-size:12px; color:#8a8f82; text-transform:uppercase; letter-spacing:0.06em; }
+  .row .value { font-size:13px; font-weight:600; color:#0e1812; text-align:right; max-width:280px; }
+  .row .value.mono { font-family:monospace; }
+  .amount-box { background:#f4f1e6; border-radius:12px; padding:20px 24px; margin:20px 0; display:flex; justify-content:space-between; align-items:center; }
+  .amount-box .lbl { font-size:11px; color:#8a8f82; text-transform:uppercase; letter-spacing:0.08em; }
+  .amount-box .val { font-family:monospace; font-size:28px; font-weight:700; color:#0e1812; }
+  .footer { background:#f8f6ee; border-top:1px solid #ede9dc; padding:16px 32px; font-size:11px; color:#8a8f82; text-align:center; line-height:1.6; }
+  @media print { body { background:#fff; padding:0; } .receipt { box-shadow:none; border-radius:0; width:100%; } }
+</style>
+</head>
+<body>
+<div class="receipt">
+  <div class="header">
+    <h1>TerraLedger</h1>
+    <p>Official Property Tax Receipt</p>
+    <div class="badge">✓ PAID</div>
+  </div>
+  <div class="body">
+    <div class="receipt-no">Receipt No: ${p.receipt_number}</div>
+    <div class="amount-box">
+      <div class="lbl">Amount Paid</div>
+      <div class="val">${fmt(p.amount)}</div>
+    </div>
+    <div class="row"><span class="label">Property UID</span><span class="value mono">${p.property?.uid || '—'}</span></div>
+    <div class="row"><span class="label">Address</span><span class="value">${p.property?.address || '—'}</span></div>
+    <div class="row"><span class="label">Fiscal Year</span><span class="value mono">${p.fiscal_year}</span></div>
+    <div class="row"><span class="label">Payment Date</span><span class="value">${p.paid_at || '—'}</span></div>
+    <div class="row"><span class="label">Status</span><span class="value" style="color:#22a559">Paid in full</span></div>
+  </div>
+  <div class="footer">
+    This is a computer-generated receipt and does not require a signature.<br/>
+    TerraLedger Land Registry System · Government of India
+  </div>
+</div>
+<script>window.onload = () => window.print();</script>
+</body>
+</html>`;
+
+  const blob = new Blob([html], { type: 'text/html' });
+  const url  = URL.createObjectURL(blob);
+  window.open(url, '_blank');
+}
+
 function CitizenReceipts() {
   const { data, loading } = window.useApi('/api/citizen/receipts', null);
-  const [tab, setTab]     = React.useState('all');
+  const [tab, setTab]       = React.useState('all');
   const [search, setSearch] = React.useState('');
-  const { toast, Toasts } = window.useToast();
+  const [paying, setPaying] = React.useState(null);
+  const [localPaid, setLocalPaid] = React.useState({});
+  const { toast, Toasts }   = window.useToast();
 
-  if (loading || !data) return (
-    <PortalFrame portal="citizen" activeKey="receipts" crumbs={['Citizen', 'Receipts']}>
-      <div className="px-8 py-10 space-y-4 animate-pulse">
-        {[0,1,2,3].map(i => <div key={i} className="card h-16" style={{background:'var(--line)'}}/>)}
-      </div>
-    </PortalFrame>
-  );
+  const payNow = async (payment) => {
+    setPaying(payment.id);
+    try {
+      const r = await window.apiFetch(`/api/citizen/taxes/${payment.id}/pay`, { method: 'POST' });
+      const d = await r.json();
+      if (d.success) {
+        setLocalPaid(prev => ({ ...prev, [payment.id]: { receipt_number: d.receipt_number, paid_at: d.paid_at } }));
+        toast(`Payment successful — Receipt ${d.receipt_number}`, 'success');
+      } else {
+        toast(d.message || 'Payment failed', 'error');
+      }
+    } catch {
+      toast('Network error — please retry', 'error');
+    }
+    setPaying(null);
+  };
+
+  if (loading || !data) return <div className="p-8">Loading...</div>;
 
   const { payments, totalPaid, totalDue } = data;
 
@@ -87,9 +161,9 @@ function CitizenReceipts() {
                 {fmt(totalDue)} outstanding — pay before the deadline to avoid penalties.
               </span>
             </div>
-            <button onClick={() => toast('Redirecting to payment gateway…')}
+            <button onClick={() => setTab('due')}
                     className="btn btn-primary text-[12.5px] px-4 py-2">
-              <Icon name="CreditCard" size={13}/> Pay now
+              <Icon name="CreditCard" size={13}/> View dues
             </button>
           </div>
         )}
@@ -129,45 +203,42 @@ function CitizenReceipts() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map(p => (
-                  <tr key={p.id}>
-                    <td className="font-mono text-[12.5px] font-semibold text-ink-900">{p.receipt_number}</td>
-                    <td>
-                      <div className="text-[13px] text-ink-900 font-medium truncate max-w-[140px]">{p.property?.address || '—'}</div>
-                      <div className="font-mono text-[10.5px] text-ink-400">{p.property?.uid || '—'}</div>
-                    </td>
-                    <td className="text-[13px] text-ink-700 font-medium">{p.fiscal_year}</td>
-                    <td className="font-mono text-[13px] font-bold text-ink-900">{fmt(p.amount)}</td>
-                    <td className="text-[12.5px] text-ink-500">{p.paid_at || <span className="text-rose-600 font-medium">Unpaid</span>}</td>
-                    <td>
-                      {p.status === 'paid'
-                        ? <StatusBadge status="paid"/>
-                        : <StatusBadge status="due"/>}
-                    </td>
-                    <td className="text-right">
-                      {p.status === 'paid' ? (
-                        <button onClick={() => window.downloadCSV(`receipt_${p.receipt_number}.csv`, [{
-                                  receipt_number: p.receipt_number,
-                                  property_uid:   p.property?.uid || '—',
-                                  address:        p.property?.address || '—',
-                                  fiscal_year:    p.fiscal_year,
-                                  amount:         fmt(p.amount),
-                                  paid_on:        p.paid_at,
-                                  status:         'PAID',
-                                }])}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium text-ink-600 hover:text-ink-900 hover:bg-ink-50 transition-colors"
-                                style={{border:'1px solid var(--line)'}}>
-                          <Icon name="Download" size={12}/> Receipt
-                        </button>
-                      ) : (
-                        <button onClick={() => toast('Redirecting to payment gateway…')}
-                                className="btn btn-primary text-[12px] px-3 py-1.5">
-                          <Icon name="CreditCard" size={12}/> Pay
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {filtered.map(p => {
+                  const paid = localPaid[p.id];
+                  const isPaid = p.status === 'paid' || !!paid;
+                  const receiptNo = paid?.receipt_number || p.receipt_number;
+                  const paidAt = paid?.paid_at || p.paid_at;
+                  const enriched = paid ? { ...p, receipt_number: receiptNo, paid_at: paidAt } : p;
+                  return (
+                    <tr key={p.id}>
+                      <td className="font-mono text-[12.5px] font-semibold text-ink-900">{receiptNo || '—'}</td>
+                      <td>
+                        <div className="text-[13px] text-ink-900 font-medium truncate max-w-[140px]">{p.property?.address || '—'}</div>
+                        <div className="font-mono text-[10.5px] text-ink-400">{p.property?.uid || '—'}</div>
+                      </td>
+                      <td className="text-[13px] text-ink-700 font-medium">{p.fiscal_year}</td>
+                      <td className="font-mono text-[13px] font-bold text-ink-900">{fmt(p.amount)}</td>
+                      <td className="text-[12.5px] text-ink-500">{paidAt || <span className="text-rose-600 font-medium">Unpaid</span>}</td>
+                      <td><StatusBadge status={isPaid ? 'paid' : 'due'}/></td>
+                      <td className="text-right">
+                        {isPaid ? (
+                          <button onClick={() => printReceipt(enriched, fmt)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium text-ink-600 hover:text-ink-900 hover:bg-ink-50 transition-colors"
+                                  style={{border:'1px solid var(--line)'}}>
+                            <Icon name="Download" size={12}/> Receipt
+                          </button>
+                        ) : (
+                          <button onClick={() => payNow(p)} disabled={paying === p.id}
+                                  className="btn btn-primary text-[12px] px-3 py-1.5">
+                            {paying === p.id
+                              ? <><Icon name="Loader" size={12} style={{animation:'spin 1s linear infinite'}}/> Paying…</>
+                              : <><Icon name="CreditCard" size={12}/> Pay</>}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
