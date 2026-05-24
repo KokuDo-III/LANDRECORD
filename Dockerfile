@@ -39,9 +39,8 @@ RUN mkdir -p storage/framework/{sessions,views,cache,testing} storage/logs boots
 
 EXPOSE 8080
 
-# Run migrations and caches at startup when env vars are available, then serve
-CMD php artisan migrate --force \
-    && php artisan config:cache \
+# Run caches at startup when env vars are available, then serve
+CMD php artisan config:cache \
     && php artisan route:cache \
     && php artisan view:cache \
     && php artisan serve --host=0.0.0.0 --port=${PORT:-8080}
